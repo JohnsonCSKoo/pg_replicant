@@ -103,7 +103,7 @@ Baseline (same VM, same program):
 | 1000 | off | 1,203,965 | 1,204 | 9.0 | 77 / 106 | 69x |
 
 - Cost is per commit, not per instruction. At about 1000 instructions per commit, durable
-  replicated execution costs about 20% over pure PL/pgSQL interpretation. With honest fsync the
+  replicated execution costs 20 to 30% over pure PL/pgSQL interpretation. With honest fsync the
   durable commit rate is a flat ~500/s regardless of batch size, so throughput is simply
   quantum size × 500.
 - WAL per checkpoint is about 360 B (commit record plus the state-row update). At large batches
