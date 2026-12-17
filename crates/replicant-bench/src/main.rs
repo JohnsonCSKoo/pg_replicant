@@ -3,8 +3,9 @@
 //! Also checks that checkpoint + restore at every quantum reproduces an uninterrupted run.
 //!
 //! usage: replicant-bench <guests-dir> [seconds-per-config]
+//!        replicant-bench diffcost   (cost of the full-memory dirty-page diff, by heap size)
 use anyhow::Result;
-use replicant_core::{engine, Program, PAGE};
+use replicant_core::{diff_pages, engine, Program, PAGE};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -16,6 +17,9 @@ struct Guest {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("diffcost") {
+        return diff_cost();
+    }
     let dir = args.get(1).cloned().unwrap_or_else(|| "guests/target/wasm32-unknown-unknown/release".into());
     let secs: f64 = args.get(2).map(|s| s.parse().unwrap()).unwrap_or(2.0);
     let guests = [
@@ -106,5 +110,36 @@ fn main() -> Result<()> {
     }
     std::fs::create_dir_all("results")?;
     std::fs::write("results/wasm_dirty.csv", csv)?;
+    Ok(())
+}
+
+/// What a checkpoint's dirty-page diff costs as the heap grows, with 1% of pages dirty.
+/// Writes results/diff_cost.csv.
+fn diff_cost() -> Result<()> {
+    let mut csv = String::from("heap_mb,dirty_pages,diff_ms,gb_per_s\n");
+    for mb in [16usize, 64, 256, 1024] {
+        let len = mb << 20;
+        let mut mem = vec![0u8; len];
+        for (i, b) in mem.iter_mut().enumerate() {
+            *b = (i.wrapping_mul(2654435761) >> 13) as u8;
+        }
+        let mut shadow = mem.clone();
+        let pages = len / PAGE;
+        let mut best = f64::MAX;
+        let mut ndirty = 0;
+        for round in 0..5u8 {
+            for p in (0..pages).step_by(100) {
+                mem[p * PAGE + 7] = mem[p * PAGE + 7].wrapping_add(round + 1);
+            }
+            let t = Instant::now();
+            ndirty = diff_pages(&mut shadow, &mem).len();
+            best = best.min(t.elapsed().as_secs_f64() * 1e3);
+        }
+        let line = format!("{mb},{ndirty},{best:.2},{:.1}", len as f64 / best / 1e6);
+        println!("{line}");
+        csv.push_str(&line);
+        csv.push('\n');
+    }
+    std::fs::write("results/diff_cost.csv", csv)?;
     Ok(())
 }

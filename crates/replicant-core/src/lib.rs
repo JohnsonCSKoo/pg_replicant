@@ -271,7 +271,8 @@ impl Proc {
 /// Compare memory with the shadow copy page by page; update the shadow and return the numbers
 /// of pages that changed. Pages beyond the shadow's length (memory grew) count as changed if
 /// they are non-zero.
-fn diff_pages(shadow: &mut Vec<u8>, mem: &[u8]) -> Vec<u32> {
+/// Pages of `mem` that differ from `shadow`; copies them into `shadow`. Cost is O(memory size).
+pub fn diff_pages(shadow: &mut Vec<u8>, mem: &[u8]) -> Vec<u32> {
     let old_len = shadow.len();
     if mem.len() > old_len {
         shadow.resize(mem.len(), 0);

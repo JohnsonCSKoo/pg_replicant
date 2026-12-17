@@ -1,5 +1,8 @@
 # Milestone 1: the `pg_replicant` extension
 
+> M2 follow-up: [M2_REPORT.md](M2_REPORT.md). It corrects one claim here: the lease alone does
+> not make takeover safe against an owner that is alive but cut off; synchronous replication does.
+
 **Verdict: M1 passes, with the expected caveat.** A pgrx extension now runs real WebAssembly
 programs whose entire state lives in Postgres rows. Every correctness case produced
 byte-identical output to an uninterrupted run, on all four guest programs, in both checkpoint

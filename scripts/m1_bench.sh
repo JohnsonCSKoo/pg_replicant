@@ -11,7 +11,10 @@ GUESTS=${GUESTS:-interp compress churn}
 PAGE_COMPRESSION=${PAGE_COMPRESSION:-none}   # none | lz4 | pglz
 CSV=${CSV:-$ROOT/results/m1_bench.csv}
 bash "$ROOT/scripts/m1_init.sh" >/dev/null
-if [ "$PAGE_COMPRESSION" != none ]; then
+if [ "$PAGE_COMPRESSION" = none ]; then
+  # the extension defaults to lz4 since M2; M1 measured uncompressed pages
+  for q in qa qb; do $q "alter table replicant.page alter column data set storage external"; done
+else
   for q in qa qb; do
     $q "alter table replicant.page alter column data set storage extended,
                                   alter column data set compression $PAGE_COMPRESSION"

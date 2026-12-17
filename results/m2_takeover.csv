@@ -1,0 +1,13 @@
+scenario,guest,takeover_quantum,first_b_quantum_after_crash_ms,first_b_quantum_after_acquire_ms,b_rebuilds,b_rebuild_ms,b_follow_steps,b_follow_ms,result
+lease-cold,interp,1436,10244,179.9,3,211.8,0,0.0,PASS
+lease-cold,compress,2610,10198,65.0,3,211.8,0,0.0,PASS
+lease-cold,churn,2183,10303,93.0,3,211.8,0,0.0,PASS
+force-cold,interp,1430,357,156.6,3,191.8,0,0.0,PASS
+force-cold,compress,2662,274,73.2,3,191.8,0,0.0,PASS
+force-cold,churn,2209,277,75.6,3,191.8,0,0.0,PASS
+force-hot,interp,1292,212,3.9,3,96.8,26299019,1900.4,PASS
+force-hot,compress,2359,212,3.0,3,96.8,26299019,1900.4,PASS
+force-hot,churn,1965,212,3.0,3,96.8,26299019,1900.4,PASS
+auto-hot,interp,1347,10050,6.2,3,97.6,27425187,1768.2,PASS
+auto-hot,compress,2361,10050,6.2,3,97.6,27425187,1768.2,PASS
+auto-hot,churn,2087,10054,10.5,3,97.6,27425187,1768.2,PASS

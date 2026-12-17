@@ -1,0 +1,39 @@
+== references: uninterrupted runs on A (4 workers, checkpoint every 1000 ms) ==
+interp: 6000000 outputs, md5 6930ff62f0fd4a1e937d70c08cdf163c, 102000009 steps, 5106 quanta, 8 checkpoints, 1088 KB memory
+compress: 1000 outputs, md5 662d87ea211c50c67e90c45350349d3b, 256001 steps, 16001 quanta, 13 checkpoints, 1728 KB memory
+churn: 732 outputs, md5 f42c4f8a936d9c984da028ec0140b819, 3000001 steps, 13182 quanta, 13 checkpoints, 12480 KB memory
+
+== lease-cold: standby=off auto_acquire=off, takeover by lease ==
+interp: B took over at quantum 1436; B's first quantum 10244 ms after the crash, 179.9 ms after the acquire; final 6000000 outputs, md5 6930ff62f0fd4a1e937d70c08cdf163c -> PASS
+compress: B took over at quantum 2610; B's first quantum 10198 ms after the crash, 65.0 ms after the acquire; final 1000 outputs, md5 662d87ea211c50c67e90c45350349d3b -> PASS
+churn: B took over at quantum 2183; B's first quantum 10303 ms after the crash, 93.0 ms after the acquire; final 732 outputs, md5 f42c4f8a936d9c984da028ec0140b819 -> PASS
+B workers: 3 cold rebuilds (211.8 ms total, including standbys' initial builds); standby replay 0 steps in 0.0 ms
+A restarted: B rejected 0 stale replicated proc updates from A (apply fence)
+
+== force-cold: standby=off auto_acquire=off, takeover by force ==
+interp: B took over at quantum 1430; B's first quantum 357 ms after the crash, 156.6 ms after the acquire; final 6000000 outputs, md5 6930ff62f0fd4a1e937d70c08cdf163c -> PASS
+compress: B took over at quantum 2662; B's first quantum 274 ms after the crash, 73.2 ms after the acquire; final 1000 outputs, md5 662d87ea211c50c67e90c45350349d3b -> PASS
+churn: B took over at quantum 2209; B's first quantum 277 ms after the crash, 75.6 ms after the acquire; final 732 outputs, md5 f42c4f8a936d9c984da028ec0140b819 -> PASS
+B workers: 3 cold rebuilds (191.8 ms total, including standbys' initial builds); standby replay 0 steps in 0.0 ms
+A restarted: B rejected 0 stale replicated proc updates from A (apply fence)
+
+== force-hot: standby=on auto_acquire=off, takeover by force ==
+interp: B took over at quantum 1292; B's first quantum 212 ms after the crash, 3.9 ms after the acquire; final 6000000 outputs, md5 6930ff62f0fd4a1e937d70c08cdf163c -> PASS
+compress: B took over at quantum 2359; B's first quantum 212 ms after the crash, 3.0 ms after the acquire; final 1000 outputs, md5 662d87ea211c50c67e90c45350349d3b -> PASS
+churn: B took over at quantum 1965; B's first quantum 212 ms after the crash, 3.0 ms after the acquire; final 732 outputs, md5 f42c4f8a936d9c984da028ec0140b819 -> PASS
+B workers: 3 cold rebuilds (96.8 ms total, including standbys' initial builds); standby replay 26299019 steps in 1900.4 ms
+A restarted: B rejected 0 stale replicated proc updates from A (apply fence)
+
+== auto-hot: standby=on auto_acquire=on, takeover by auto ==
+interp: B took over at quantum 1347; B's first quantum 10050 ms after the crash, 6.2 ms after the acquire; final 6000000 outputs, md5 6930ff62f0fd4a1e937d70c08cdf163c -> PASS
+compress: B took over at quantum 2361; B's first quantum 10050 ms after the crash, 6.2 ms after the acquire; final 1000 outputs, md5 662d87ea211c50c67e90c45350349d3b -> PASS
+churn: B took over at quantum 2087; B's first quantum 10054 ms after the crash, 10.5 ms after the acquire; final 732 outputs, md5 f42c4f8a936d9c984da028ec0140b819 -> PASS
+B workers: 3 cold rebuilds (97.6 ms total, including standbys' initial builds); standby replay 27425187 steps in 1768.2 ms
+A restarted: B rejected 0 stale replicated proc updates from A (apply fence)
+
+== zombie: A keeps running; B force-acquires churn (pid 5002) under it ==
+B acquired pid 5002 at quantum 2107 (epoch 2). 3 s later, A shows pid 5002 at quantum 2107 (epoch 1, owner A)
+A's other processes (5000, 5001) visible at quanta 1249,2389, 2 s later 1249,2389; 4 A backends waiting in SyncRep
+B rejected 3 stale proc updates from A so far (apply fence)
+B ran pid 5002 to completion: 732 outputs, md5 f42c4f8a936d9c984da028ec0140b819 -> PASS
+after terminating A's blocked workers, A shows pid 5002 at quantum 2107 (epoch 1) while B owns it at epoch 2: a commit whose synchronous wait is cancelled becomes visible locally, so A has diverged and must be re-seeded
