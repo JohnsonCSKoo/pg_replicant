@@ -1,6 +1,7 @@
-comment = 'pg_replicant:  Created by pgrx'
+comment = 'Wasm processes whose state lives in Postgres rows'
 default_version = '@CARGO_VERSION@'
 module_pathname = 'pg_replicant'
 relocatable = false
+schema = replicant
 superuser = true
 trusted = false

@@ -8,9 +8,16 @@
 //! the memory is diffed against a shadow copy in 4 KB pages, and only the dirty pages, the
 //! globals and the outputs need persisting. `Proc::restore` rebuilds an identical process from
 //! those pages on any node.
+//!
+//! Non-determinism enters only through host calls. `env.input() -> i64` returns the next value
+//! from a queue the embedder fills before the quantum (or -1 if empty), and every value it
+//! returns is recorded in `Quantum::sys`. Feeding that log back reproduces the run exactly,
+//! which is what replay-based recovery relies on.
 
 use anyhow::{anyhow, bail, Result};
-use wasmtime::{Config, Engine, Instance, Linker, Memory, Module, Store, TypedFunc, Val};
+use std::collections::VecDeque;
+pub use wasmtime::Engine;
+use wasmtime::{Config, Instance, Linker, Memory, Module, Store, TypedFunc, Val};
 
 pub const PAGE: usize = 4096;
 
@@ -28,6 +35,12 @@ pub struct Program {
 #[derive(Default)]
 pub struct Host {
     pub out: Vec<i64>,
+    /// values `env.input()` will return, in order
+    pub inputs: VecDeque<i64>,
+    /// how many values were taken from `inputs`
+    pub taken: u64,
+    /// every value `env.input()` returned (including -1 for "nothing"), in call order
+    pub sys: Vec<i64>,
 }
 
 pub struct Proc {
@@ -50,7 +63,13 @@ pub struct Quantum {
     pub dirty: Vec<u32>,
     /// total memory size in 4 KB pages after the quantum
     pub mem_pages: u32,
+    /// results of non-deterministic host calls, in order (the syscall log)
+    pub sys: Vec<i64>,
+    /// how many queued inputs were consumed
+    pub inputs_taken: u64,
 }
+
+
 
 pub fn engine() -> Result<Engine> {
     let mut c = Config::new();
@@ -66,6 +85,18 @@ impl Program {
         linker.func_wrap("env", "out", |mut c: wasmtime::Caller<'_, Host>, v: i64| {
             c.data_mut().out.push(v);
         })?;
+        linker.func_wrap("env", "input", |mut c: wasmtime::Caller<'_, Host>| -> i64 {
+            let h = c.data_mut();
+            let v = match h.inputs.pop_front() {
+                Some(v) => {
+                    h.taken += 1;
+                    v
+                }
+                None => -1,
+            };
+            h.sys.push(v);
+            v
+        })?;
         let mut globals: Vec<String> = module
             .exports()
             .filter(|e| matches!(e.ty(), wasmtime::ExternType::Global(g) if g.mutability() == wasmtime::Mutability::Var))
@@ -78,6 +109,11 @@ impl Program {
             }
         }
         Ok(Program { engine: engine.clone(), module, linker, globals })
+    }
+
+    /// Whether the guest imports `env.input` (if not, there is no input queue to fetch).
+    pub fn imports_input(&self) -> bool {
+        self.module.imports().any(|i| i.module() == "env" && i.name() == "input")
     }
 
     fn instantiate(&self) -> Result<Proc> {
@@ -132,6 +168,11 @@ impl Program {
 }
 
 impl Proc {
+    /// Queue values for `env.input()` during the next `run`. Unused ones are dropped after it.
+    pub fn feed(&mut self, values: impl IntoIterator<Item = i64>) {
+        self.store.data_mut().inputs.extend(values);
+    }
+
     /// Run `step()` until `fuel_budget` is spent, `max_steps` reached, or the guest halts.
     /// Never interrupts a step, so the state afterwards is always resumable.
     pub fn run(&mut self, fuel_budget: u64, max_steps: u64, track_dirty: bool) -> Result<Quantum> {
@@ -152,13 +193,23 @@ impl Proc {
             }
         }
         q.halted = self.halted;
-        q.outputs = std::mem::take(&mut self.store.data_mut().out);
+        let h = self.store.data_mut();
+        q.outputs = std::mem::take(&mut h.out);
+        q.sys = std::mem::take(&mut h.sys);
+        q.inputs_taken = std::mem::take(&mut h.taken);
+        h.inputs.clear();
         let mem = self.memory.data(&self.store);
         q.mem_pages = (mem.len() / PAGE) as u32;
         if track_dirty {
             q.dirty = diff_pages(&mut self.shadow, mem);
         }
         Ok(q)
+    }
+
+    /// Pages changed since the last diff (or since restore/spawn); updates the shadow copy.
+    pub fn diff(&mut self) -> Vec<u32> {
+        let mem = self.memory.data(&self.store);
+        diff_pages(&mut self.shadow, mem)
     }
 
     pub fn page(&self, n: u32) -> &[u8] {

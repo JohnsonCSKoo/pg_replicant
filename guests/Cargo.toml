@@ -3,7 +3,7 @@
 # Between step() calls all state is in linear memory plus the exported mutable globals,
 # so any step boundary is a resumable checkpoint.
 [workspace]
-members = ["interp", "compress", "churn"]
+members = ["interp", "compress", "churn", "accum"]
 resolver = "2"
 
 [profile.release]
