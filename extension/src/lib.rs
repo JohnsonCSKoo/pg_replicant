@@ -84,6 +84,7 @@ create table proc (
   -- NULL = granted by handoff and not yet bound; the new owner binds it on its first quantum.
   lease_incarnation timestamptz default pg_postmaster_start_time(),
   status           text not null default 'running',   -- running | halted | failed
+  waiting          boolean not null default false,       -- blocked in env.input() on an empty queue
   fuel_per_quantum bigint not null default 1000000,
   checkpoint_every int not null default 1,            -- 1 = state mode, K > 1 = replay mode
   quantum          bigint not null default 0,
@@ -99,6 +100,7 @@ create table proc (
   ck_sys_seq       bigint not null default 0,
   ck_mem_pages     int not null default 0,              -- 0 = no checkpoint yet (rebuild = spawn)
   ck_globals       bytea not null default '',
+  pages_written    bigint not null default 0,           -- dirty pages written by checkpoints
   error            text,
   last_run         timestamptz,
   ts               timestamptz
@@ -195,6 +197,7 @@ struct Row {
     epoch: i32,
     lease_ok: bool,
     status: String,
+    waiting: bool,
     fuel_per_quantum: i64,
     checkpoint_every: i32,
     quantum: i64,
@@ -213,7 +216,7 @@ struct Row {
 fn lock_row(c: &mut SpiClient<'_>, pid: i32) -> Option<Row> {
     let t = c
         .update(
-            "select pid, prog_id, init_args, owner, epoch, (lease_until > now() and (lease_incarnation is null or lease_incarnation = pg_postmaster_start_time())) as lease_ok, status,
+            "select pid, prog_id, init_args, owner, epoch, (lease_until > now() and (lease_incarnation is null or lease_incarnation = pg_postmaster_start_time())) as lease_ok, status, waiting,
                     fuel_per_quantum, checkpoint_every, quantum, steps, fuel, out_seq, sys_seq, in_seq,
                     ck_steps, ck_out_seq, ck_sys_seq, ck_mem_pages, ck_globals
                from replicant.proc where pid = $1 for update",
@@ -238,6 +241,7 @@ fn lock_row(c: &mut SpiClient<'_>, pid: i32) -> Option<Row> {
         epoch: g!("epoch"),
         lease_ok: g!("lease_ok"),
         status: g!("status"),
+        waiting: g!("waiting"),
         fuel_per_quantum: g!("fuel_per_quantum"),
         checkpoint_every: g!("checkpoint_every"),
         quantum: g!("quantum"),
@@ -324,7 +328,9 @@ fn rebuild(c: &mut SpiClient<'_>, row: &Row) -> (Proc, i64) {
         );
         let nsys = sys.len();
         p.feed(sys);
+        p.stop_on_block = false;
         let q = p.run(u64::MAX, replay as u64, false).unwrap_or_else(|e| error!("replay: {e:#}"));
+        p.stop_on_block = true;
         if q.steps != replay as u64 || q.outputs != logged_out || q.sys.len() != nsys {
             error!(
                 "pid {}: replay diverged from the log (steps {} vs {}, outputs {} vs {}, syscalls {} vs {})",
@@ -371,6 +377,30 @@ fn quantum(c: &mut SpiClient<'_>, pid: i32, me: &str) -> QResult {
         return res;
     }
 
+    let prog = program(c, row.prog_id);
+    let inputs = if prog.imports_input() {
+        i64_array(
+            c,
+            "select coalesce(array_agg(val order by seq), '{}') from
+               (select seq, val from replicant.input where pid = $1 and seq > $2 order by seq limit 4096) s",
+            &[a(pid), a(row.in_seq)],
+        )
+    } else {
+        Vec::new()
+    };
+    // Blocked on an empty input queue and still nothing to read: keep the lease, run nothing.
+    if row.waiting && inputs.is_empty() {
+        c.update(
+            "update replicant.proc set lease_until = clock_timestamp() + make_interval(secs => $2),
+                    lease_incarnation = pg_postmaster_start_time() where pid = $1",
+            None,
+            &[a(pid), a(LEASE_MS.get() as f64 / 1000.0)],
+        )
+        .unwrap_or_else(|e| error!("{e}"));
+        res.status = "waiting".into();
+        return res;
+    }
+
     let fresh = HOT.with(|h| {
         h.borrow()
             .get(&pid)
@@ -392,18 +422,6 @@ fn quantum(c: &mut SpiClient<'_>, pid: i32, me: &str) -> QResult {
             h.borrow_mut().insert(pid, Hot { proc: p, epoch: row.epoch, quantum: row.quantum, steps: row.steps })
         });
     }
-
-    let prog = program(c, row.prog_id);
-    let inputs = if prog.imports_input() {
-        i64_array(
-            c,
-            "select coalesce(array_agg(val order by seq), '{}') from
-               (select seq, val from replicant.input where pid = $1 and seq > $2 order by seq limit 4096) s",
-            &[a(pid), a(row.in_seq)],
-        )
-    } else {
-        Vec::new()
-    };
 
     let (q, dirty, globals, pages_data) = HOT.with(|h| {
         let mut h = h.borrow_mut();
@@ -431,6 +449,7 @@ fn quantum(c: &mut SpiClient<'_>, pid: i32, me: &str) -> QResult {
     let new_sys = row.sys_seq + q.sys.len() as i64;
     let new_in = row.in_seq + q.inputs_taken as i64;
     let status = if q.halted { "halted" } else { "running" };
+    let waiting = q.blocked;
     let lease = LEASE_MS.get() as f64 / 1000.0;
 
     if !q.outputs.is_empty() {
@@ -466,28 +485,28 @@ fn quantum(c: &mut SpiClient<'_>, pid: i32, me: &str) -> QResult {
         }
         c.update(
             "update replicant.proc set quantum = $2, steps = $3, fuel = $4, out_seq = $5, sys_seq = $6,
-                    in_seq = $7, status = $8, lease_until = now() + make_interval(secs => $9), lease_incarnation = pg_postmaster_start_time(),
-                    last_run = clock_timestamp(), ts = clock_timestamp(),
+                    in_seq = $7, status = $8, lease_until = clock_timestamp() + make_interval(secs => $9), lease_incarnation = pg_postmaster_start_time(),
+                    last_run = clock_timestamp(), ts = clock_timestamp(), waiting = $12,
                     ck_quantum = $2, ck_steps = $3, ck_out_seq = $5, ck_sys_seq = $6,
-                    ck_mem_pages = $10, ck_globals = $11
+                    ck_mem_pages = $10, ck_globals = $11, pages_written = pages_written + $13
               where pid = $1",
             None,
             &[
                 a(pid), a(new_quantum), a(new_steps), a(row.fuel + q.fuel as i64), a(new_out), a(new_sys),
-                a(new_in), a(status), a(lease), a(q.mem_pages as i32), a(globals),
+                a(new_in), a(status), a(lease), a(q.mem_pages as i32), a(globals), a(waiting), a(dirty.len() as i64),
             ],
         )
         .unwrap_or_else(|e| error!("{e}"));
     } else {
         c.update(
             "update replicant.proc set quantum = $2, steps = $3, fuel = $4, out_seq = $5, sys_seq = $6,
-                    in_seq = $7, status = $8, lease_until = now() + make_interval(secs => $9), lease_incarnation = pg_postmaster_start_time(),
-                    last_run = clock_timestamp(), ts = clock_timestamp()
+                    in_seq = $7, status = $8, lease_until = clock_timestamp() + make_interval(secs => $9), lease_incarnation = pg_postmaster_start_time(),
+                    last_run = clock_timestamp(), ts = clock_timestamp(), waiting = $10
               where pid = $1",
             None,
             &[
                 a(pid), a(new_quantum), a(new_steps), a(row.fuel + q.fuel as i64), a(new_out), a(new_sys),
-                a(new_in), a(status), a(lease),
+                a(new_in), a(status), a(lease), a(waiting),
             ],
         )
         .unwrap_or_else(|e| error!("{e}"));
@@ -501,7 +520,7 @@ fn quantum(c: &mut SpiClient<'_>, pid: i32, me: &str) -> QResult {
     });
     STATS.with(|s| s.borrow_mut().quanta += 1);
 
-    res.status = status.into();
+    res.status = if waiting { "waiting".into() } else { status.into() };
     res.steps = q.steps as i64;
     res.fuel = q.fuel as i64;
     res.outputs = q.outputs.len() as i64;
@@ -537,7 +556,7 @@ fn spawn(
 ) -> i32 {
     Spi::run_with_args(
         "insert into replicant.proc(pid, prog_id, init_args, owner, lease_until, fuel_per_quantum, checkpoint_every)
-         values ($1, $2, $3, $4, now() + make_interval(secs => $5), $6, $7)",
+         values ($1, $2, $3, $4, clock_timestamp() + make_interval(secs => $5), $6, $7)",
         &[
             a(pid), a(prog_id), a(init_args), a(node_name()), a(LEASE_MS.get() as f64 / 1000.0),
             a(fuel_per_quantum), a(checkpoint_every),
@@ -577,15 +596,14 @@ fn step(
 #[pg_extern]
 fn handoff(pid: i32, target: &str) -> i32 {
     let me = node_name();
-    let epoch = Spi::get_one_with_args::<i32>(
+    let epoch = update_returning_i32(
         "update replicant.proc set owner = $3, epoch = epoch + 1, lease_incarnation = null,
-                lease_until = now() + make_interval(secs => $4)
+                lease_until = clock_timestamp() + make_interval(secs => $4)
           where pid = $1 and owner = $2 and lease_until > now()
-            and lease_incarnation = pg_postmaster_start_time()
+            and (lease_incarnation is null or lease_incarnation = pg_postmaster_start_time())
           returning epoch",
         &[a(pid), a(me.as_str()), a(target), a(LEASE_MS.get() as f64 / 1000.0)],
-    )
-    .unwrap_or_else(|e| error!("{e}"));
+    );
     HOT.with(|h| h.borrow_mut().remove(&pid));
     epoch.unwrap_or_else(|| error!("pid {pid}: not owned by {me} with a live lease"))
 }
@@ -595,14 +613,25 @@ fn handoff(pid: i32, target: &str) -> i32 {
 #[pg_extern]
 fn acquire(pid: i32) -> Option<i32> {
     let me = node_name();
-    Spi::get_one_with_args::<i32>(
+    update_returning_i32(
         "update replicant.proc set owner = $2, epoch = epoch + 1,
-                lease_until = now() + make_interval(secs => $3), lease_incarnation = pg_postmaster_start_time()
+                lease_until = clock_timestamp() + make_interval(secs => $3), lease_incarnation = pg_postmaster_start_time()
           where pid = $1 and lease_until <= now()
           returning epoch",
         &[a(pid), a(me.as_str()), a(LEASE_MS.get() as f64 / 1000.0)],
     )
-    .unwrap_or_else(|e| error!("{e}"))
+}
+
+/// Run an UPDATE ... RETURNING one int; None when no row matched.
+fn update_returning_i32(sql: &str, args: &[DatumWithOid<'_>]) -> Option<i32> {
+    Spi::connect_mut(|c| {
+        let t = c.update(sql, Some(1), args).unwrap_or_else(|e| error!("{e}"));
+        if t.is_empty() {
+            None
+        } else {
+            t.first().get_one::<i32>().unwrap_or_else(|e| error!("{e}"))
+        }
+    })
 }
 
 /// Per-backend counters: quanta run, rebuilds (cache misses), steps replayed, rebuild time.
@@ -654,6 +683,7 @@ pub extern "C-unwind" fn pg_replicant_worker_main(arg: pg_sys::Datum) {
     BackgroundWorker::connect_worker_to_spi(Some(&db), None);
     log!("pg_replicant worker {i}/{n} started on database {db}");
     let mut idle = false;
+    let mut last_renew: Option<std::time::Instant> = None;
     while BackgroundWorker::wait_latch(Some(Duration::from_millis(if idle { 20 } else { 0 }))) {
         if BackgroundWorker::sighup_received() {
             unsafe { pg_sys::ProcessConfigFile(pg_sys::GucContext::PGC_SIGHUP) };
@@ -665,6 +695,20 @@ pub extern "C-unwind" fn pg_replicant_worker_main(arg: pg_sys::Datum) {
                 continue;
             }
         };
+        // keep leases of this worker's processes alive even while they wait for input
+        if last_renew.map_or(true, |t| t.elapsed() > Duration::from_millis((LEASE_MS.get() / 3).max(50) as u64)) {
+            let me2 = me.clone();
+            BackgroundWorker::transaction(move || {
+                Spi::run_with_args(
+                    "update replicant.proc set lease_until = clock_timestamp() + make_interval(secs => $4)
+                      where owner = $1 and status = 'running' and pid % $2 = $3 and lease_until > now()
+                        and (lease_incarnation is null or lease_incarnation = pg_postmaster_start_time())",
+                    &[a(me2.as_str()), a(n), a(i), a(LEASE_MS.get() as f64 / 1000.0)],
+                )
+                .unwrap_or_else(|e| error!("{e}"))
+            });
+            last_renew = Some(std::time::Instant::now());
+        }
         idle = BackgroundWorker::transaction(|| {
             Spi::connect_mut(|c| {
                 let pid = c
@@ -673,6 +717,8 @@ pub extern "C-unwind" fn pg_replicant_worker_main(arg: pg_sys::Datum) {
                           where owner = $1 and status = 'running' and lease_until > now()
                             and (lease_incarnation is null or lease_incarnation = pg_postmaster_start_time())
                             and pid % $2 = $3
+                            and (not waiting or exists (select 1 from replicant.input i
+                                                         where i.pid = proc.pid and i.seq > proc.in_seq))
                           order by last_run nulls first
                           limit 1 for update skip locked",
                         Some(1),
@@ -714,11 +760,15 @@ begin
   loop
     select status into st from replicant.step(p_pid);
     commit;
-    exit when st <> 'running';
+    exit when st not in ('running', 'waiting');
+    if st = 'waiting' then perform pg_sleep(0.002); end if;
     quanta := quanta + 1;
     exit when quanta >= max_quanta;
     exit when extract(epoch from clock_timestamp() - t0) >= max_secs;
   end loop;
+  if st not in ('running', 'waiting', 'halted') then
+    raise notice 'replicant.run(%): stopped after % quanta: %', p_pid, quanta, st;
+  end if;
 end $$;
 "#,
     name = "run_procedure",

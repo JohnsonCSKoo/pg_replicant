@@ -32,7 +32,7 @@ start_node() {
   datadir="$(cygpath -w "$ROOT/data/$n")"
   logfile="$(cygpath -w "$ROOT/logs/$n.log")"
   powershell.exe -NoProfile -Command "Start-Process -WindowStyle Hidden -FilePath '$exe' -ArgumentList 'start','-D','$datadir','-l','$logfile'"
-  for _ in $(seq 1 100); do pg_isready -q -p "$(node_port $n)" && return 0; sleep 0.2; done
+  for _ in $(seq 1 600); do pg_isready -q -p "$(node_port $n)" && return 0; sleep 0.2; done
   echo "node $n did not start" >&2; return 1
 }
 node_port() { case $1 in A) echo $PORT_A;; B) echo $PORT_B;; R) echo 5435;; esac; }

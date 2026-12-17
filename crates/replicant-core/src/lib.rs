@@ -10,8 +10,10 @@
 //! those pages on any node.
 //!
 //! Non-determinism enters only through host calls. `env.input() -> i64` returns the next value
-//! from a queue the embedder fills before the quantum (or -1 if empty), and every value it
-//! returns is recorded in `Quantum::sys`. Feeding that log back reproduces the run exactly,
+//! from a queue the embedder fills before the quantum, or -1 if it is empty, in which case the
+//! call blocks: the quantum ends after that step (`Quantum::blocked`) so an idle process costs
+//! one logged syscall per quantum, not one per poll. Every value it returns is recorded in
+//! `Quantum::sys`. Feeding that log back reproduces the run exactly,
 //! which is what replay-based recovery relies on.
 
 use anyhow::{anyhow, bail, Result};
@@ -41,6 +43,8 @@ pub struct Host {
     pub taken: u64,
     /// every value `env.input()` returned (including -1 for "nothing"), in call order
     pub sys: Vec<i64>,
+    /// `env.input()` found the queue empty during the current step
+    pub blocked: bool,
 }
 
 pub struct Proc {
@@ -51,6 +55,8 @@ pub struct Proc {
     shadow: Vec<u8>,
     globals: Vec<String>,
     pub halted: bool,
+    /// end the quantum when `env.input()` blocks (off while replaying a log)
+    pub stop_on_block: bool,
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +73,8 @@ pub struct Quantum {
     pub sys: Vec<i64>,
     /// how many queued inputs were consumed
     pub inputs_taken: u64,
+    /// the quantum ended early because `env.input()` blocked
+    pub blocked: bool,
 }
 
 
@@ -92,7 +100,10 @@ impl Program {
                     h.taken += 1;
                     v
                 }
-                None => -1,
+                None => {
+                    h.blocked = true;
+                    -1
+                }
             };
             h.sys.push(v);
             v
@@ -122,7 +133,7 @@ impl Program {
         let instance = self.linker.instantiate(&mut store, &self.module)?;
         let memory = instance.get_memory(&mut store, "memory").ok_or_else(|| anyhow!("no memory"))?;
         let step = instance.get_typed_func::<(), i32>(&mut store, "step")?;
-        Ok(Proc { store, instance, memory, step, shadow: Vec::new(), globals: self.globals.clone(), halted: false })
+        Ok(Proc { store, instance, memory, step, shadow: Vec::new(), globals: self.globals.clone(), halted: false, stop_on_block: true })
     }
 
     /// Start a new process: instantiate and call `init(args...)`. The first checkpoint after
@@ -189,6 +200,10 @@ impl Proc {
             q.fuel = STEP_FUEL_CEILING - self.store.get_fuel()?;
             if r != 0 {
                 self.halted = true;
+                break;
+            }
+            if std::mem::take(&mut self.store.data_mut().blocked) && self.stop_on_block {
+                q.blocked = true;
                 break;
             }
         }
