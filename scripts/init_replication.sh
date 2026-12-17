@@ -5,6 +5,8 @@ source "$(dirname "$0")/env.sh"
 
 qb "drop subscription if exists sub_os" || true
 qa "drop publication if exists pub_os"
+qa "drop publication if exists pub_fork_1"
+qa "select pg_drop_replication_slot(slot_name) from pg_replication_slots where not active" >/dev/null
 for q in qa qb; do
   $q "drop schema public cascade; create schema public;"
 done

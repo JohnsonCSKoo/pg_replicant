@@ -11,35 +11,7 @@ qa "select vm_load_fib(2, 1000000000000000)" >/dev/null   # effectively endless 
 sleep 1
 echo "label,batch,sync,mode,mem_bytes,ident,steps,commits,secs,steps_per_s,commits_per_s,wal_bytes,wal_per_step,wal_per_commit,lag_n,lag_p50_ms,lag_p99_ms,lag_max_ms,catchup_s" > "$CSV"
 
-PID=1000
-run() {  # label batch sync mode mem_bytes ident
-  local label=$1 batch=$2 sync=$3 mode=$4 mem=$5 ident=$6 paged=false t0 t1 a b
-  [ "$mode" = paged ] && paged=true
-  PID=$((PID + 1))
-  qa "alter table vm_proc replica identity $ident"
-  qa "select vm_spawn($PID, 2, 'A', $mem, $paged)" >/dev/null
-  wait_caught_up $PID
-  qa "checkpoint"
-  PGOPTIONS="-c synchronous_commit=$sync" psql -X -q -At -v ON_ERROR_STOP=1 -p $PORT_A -d $DB \
-    -c "call vm_run($PID, $batch, 9223372036854775807, $SECS, '$mode', '$label')"
-  t0=$(date +%s.%N)
-  wait_caught_up $PID
-  t1=$(date +%s.%N)
-  a=$(qa "select batch, sync, mode, mem_bytes, ident, steps, commits, round(secs::numeric,3),
-                 round(steps/secs), round(commits/secs), wal_bytes,
-                 round(wal_bytes::numeric/steps, 1), round(wal_bytes::numeric/commits)
-            from bench_run where pid = $PID" | tr '|' ',' | tr -d '\r')
-  b=$(qb "select count(*),
-                 round(percentile_cont(0.5)  within group (order by ms)::numeric, 2),
-                 round(percentile_cont(0.99) within group (order by ms)::numeric, 2),
-                 round(max(ms)::numeric, 2)
-            from (select extract(epoch from applied_ts - src_ts) * 1000 as ms
-                    from lag_log where pid = $PID and steps > 0) s" | tr '|' ',' | tr -d '\r')
-  local line="$label,$a,$b,$(awk "BEGIN{printf \"%.3f\", $t1 - $t0}")"
-  echo "$line" >> "$CSV"
-  echo "$line"
-  qa "alter table vm_proc replica identity default"
-}
+source "$ROOT/scripts/bench_lib.sh"
 
 # Pure interpretation cost: 2M instructions in a single transaction, one commit.
 run interp-1txn 2000000 on none 0 default
@@ -50,6 +22,14 @@ for sync in on off; do
     run "batch" $batch $sync none 0 default
   done
 done
+
+# Same granularity sweep with wal_sync_method=fsync: this disk acks open_datasync from its
+# volatile write cache (~28 us); fsync (~2 ms) is closer to a real flush-to-media cost.
+qa "alter system set wal_sync_method = fsync" && qa "select pg_reload_conf()" >/dev/null
+for batch in 1 10 100 1000; do
+  run "batch-fsync" $batch on none 0 default
+done
+qa "alter system reset wal_sync_method" && qa "select pg_reload_conf()" >/dev/null
 
 # State size x memory traffic x replica identity, at batch 100, durable commits
 for mem in 64 4096 65536 1048576; do

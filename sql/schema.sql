@@ -216,6 +216,8 @@ begin
   insert into vm_proc(pid, prog_id, owner, status, mem)
   values (p_pid, p_prog_id, p_owner, 'running', case when p_paged then null else blob end);
   if p_paged and p_mem_bytes > 0 then
+    -- pages are always a full 4 KB, so memory smaller than a page still costs one page
+    while length(blob) < 4096 loop blob := blob || blob; end loop;
     insert into vm_page(pid, pageno, data)
     select p_pid, g, substring(blob from g * 4096 + 1 for 4096)
       from generate_series(0, greatest(1, p_mem_bytes / 4096) - 1) g;

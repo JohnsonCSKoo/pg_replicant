@@ -1,0 +1,15 @@
+reference fib(2000): 2000 rows, md5 54cd8f9698232edf7477663d7b884ebc
+
+== fork(): row-filtered publication peels pid 1 into database 'child' on B ==
+child sees pids: 1 (A has 1,2,9)
+child output rows for pid 2: 0
+fork point: pid 1 at step 7000 in both parent and child
+parent pid 1 final: 2000 rows, md5 54cd8f9698232edf7477663d7b884ebc
+child pid 101 final: 2000 rows, md5 54cd8f9698232edf7477663d7b884ebc
+fork result: parent matches reference, child matches reference
+
+== rollback: point-in-time recovery of A to a named restore point ==
+A: restore point at step 4000 (LSN 1/EB00F4D8); A then ran to step 10000, then a bad change deleted 294 of its output rows
+R recovered to step 4000 with 235 output rows
+R resumed pid 5 to completion: 2000 rows, md5 54cd8f9698232edf7477663d7b884ebc
+rollback result: matches reference
