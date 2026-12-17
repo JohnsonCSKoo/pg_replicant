@@ -1,0 +1,6 @@
+[build]
+target = "wasm32-unknown-unknown"
+
+[target.wasm32-unknown-unknown]
+# Export the shadow-stack pointer so the host can checkpoint every mutable global.
+rustflags = ["-C", "link-arg=--export=__stack_pointer"]

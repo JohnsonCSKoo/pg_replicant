@@ -228,7 +228,7 @@ The dirty-byte budget to aim under is the measured ceiling: in the 64 KB-dirty c
 behind at ~1,500 commits/s × 73 KB ≈ 100 MB/s of row changes. Treat tens of MB/s of dirty
 pages per subscription as the budget until measured otherwise.
 
-**First milestone (M1):** a pgrx extension `pg_proto_os` with:
+**First milestone (M1):** a pgrx extension `pg_replicant` with:
 
 - `proc(pid, epoch, owner, status, regs bytea, ...)` and
   `page(pid, pageno, data bytea)` tables

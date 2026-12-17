@@ -1,0 +1,9 @@
+[package]
+name = "replicant-core"
+version = "0.1.0"
+edition = "2021"
+description = "Resumable Wasm process executor with 4 KB dirty-page checkpoints"
+
+[dependencies]
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "anyhow"] }
+anyhow = "1"

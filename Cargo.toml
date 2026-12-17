@@ -1,0 +1,7 @@
+# Host-side crates. The guests (wasm32) and the pgrx extension are separate workspaces.
+[workspace]
+members = ["crates/replicant-core", "crates/replicant-bench"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3

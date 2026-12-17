@@ -1,0 +1,13 @@
+# Guest programs for pg_replicant, compiled to wasm32-unknown-unknown.
+# Contract: export `init()` and `step() -> i32` (0 = keep going, 1 = halted). Import `env.out(i64)`.
+# Between step() calls all state is in linear memory plus the exported mutable globals,
+# so any step boundary is a resumable checkpoint.
+[workspace]
+members = ["interp", "compress", "churn"]
+resolver = "2"
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+codegen-units = 1

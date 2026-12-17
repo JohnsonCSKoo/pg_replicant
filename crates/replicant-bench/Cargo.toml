@@ -1,0 +1,8 @@
+[package]
+name = "replicant-bench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+replicant-core = { path = "../replicant-core" }
+anyhow = "1"
