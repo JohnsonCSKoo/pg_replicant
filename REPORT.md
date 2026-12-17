@@ -1,5 +1,8 @@
 # pg_replicant: can a process live in Postgres rows? (POC report)
 
+> **Follow-up:** the recommended first milestone has been built and measured: a pgrx extension
+> running real Wasm programs. See [M1_REPORT.md](M1_REPORT.md).
+
 **Verdict: viable at quantum granularity, not viable at instruction granularity.**
 If a process checkpoints once per quantum of about 100 to 1000 instructions, keeps memory as
 4 KB page rows (not one blob), and uses `REPLICA IDENTITY DEFAULT`, then Postgres 17 logical

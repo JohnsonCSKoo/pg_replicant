@@ -1,7 +1,7 @@
 //! pg_replicant: Wasm processes whose state lives in Postgres rows.
 //!
 //! A process is a row in `replicant.proc`, plus 4 KB memory pages in `replicant.page`, an output
-//! log in `replicant.output`, and a log of non-deterministic host-call results in
+//! log in `replicant.output` (one array row per quantum), and a log of non-deterministic host-call results in
 //! `replicant.syscall`. One quantum (a run of the guest's `step()` until a fuel budget is
 //! spent) is one transaction. Logical replication of these tables gives migration, failover and
 //! fork; see REPORT.md.
@@ -114,13 +114,19 @@ create table page (
 );
 alter table page alter column data set storage external;  -- random data: skip pglz attempts
 
+-- One row per quantum that produced output, holding all of that quantum's values. A row per
+-- value made the subscriber's apply rate (rows/s) the bottleneck for chatty guests.
 create table output (
-  pid     int not null,
-  seq     bigint not null,
-  quantum bigint not null,
-  val     bigint not null,
-  primary key (pid, seq)
+  pid       int not null,
+  quantum   bigint not null,
+  first_seq bigint not null,          -- seq of vals[1]; seqs are 1-based and gapless per pid
+  vals      bigint[] not null,
+  primary key (pid, quantum)
 );
+
+create view output_flat as
+  select o.pid, o.first_seq + u.ord - 1 as seq, o.quantum, u.val
+    from output o, unnest(o.vals) with ordinality as u(val, ord);
 
 -- input queue written by clients on the owner node; read by env.input()
 create table input (
@@ -131,11 +137,13 @@ create table input (
 );
 
 -- what env.input() returned, in call order: the syscall log replay is driven by
+-- (one row per quantum, like output)
 create table syscall (
-  pid int not null,
-  seq bigint not null,
-  val bigint not null,
-  primary key (pid, seq)
+  pid       int not null,
+  quantum   bigint not null,
+  first_seq bigint not null,
+  vals      bigint[] not null,
+  primary key (pid, quantum)
 );
 "#,
     name = "schema",
@@ -316,14 +324,16 @@ fn rebuild(c: &mut SpiClient<'_>, row: &Row) -> (Proc, i64) {
     if replay > 0 {
         let sys = i64_array(
             c,
-            "select coalesce(array_agg(val order by seq), '{}') from replicant.syscall
-              where pid = $1 and seq > $2 and seq <= $3",
+            "select coalesce(array_agg(u.v order by s.first_seq, u.o), '{}')
+               from replicant.syscall s, unnest(s.vals) with ordinality as u(v, o)
+              where s.pid = $1 and s.first_seq > $2 and s.first_seq <= $3",
             &[a(row.pid), a(row.ck_sys_seq), a(row.sys_seq)],
         );
         let logged_out = i64_array(
             c,
-            "select coalesce(array_agg(val order by seq), '{}') from replicant.output
-              where pid = $1 and seq > $2 and seq <= $3",
+            "select coalesce(array_agg(u.v order by s.first_seq, u.o), '{}')
+               from replicant.output s, unnest(s.vals) with ordinality as u(v, o)
+              where s.pid = $1 and s.first_seq > $2 and s.first_seq <= $3",
             &[a(row.pid), a(row.ck_out_seq), a(row.out_seq)],
         );
         let nsys = sys.len();
@@ -454,19 +464,17 @@ fn quantum(c: &mut SpiClient<'_>, pid: i32, me: &str) -> QResult {
 
     if !q.outputs.is_empty() {
         c.update(
-            "insert into replicant.output(pid, seq, quantum, val)
-             select $1, $2 + o, $3, v from unnest($4::bigint[]) with ordinality as t(v, o)",
+            "insert into replicant.output(pid, quantum, first_seq, vals) values ($1, $2, $3, $4)",
             None,
-            &[a(pid), a(row.out_seq), a(new_quantum), a(q.outputs.clone())],
+            &[a(pid), a(new_quantum), a(row.out_seq + 1), a(q.outputs.clone())],
         )
         .unwrap_or_else(|e| error!("{e}"));
     }
     if !q.sys.is_empty() {
         c.update(
-            "insert into replicant.syscall(pid, seq, val)
-             select $1, $2 + o, v from unnest($3::bigint[]) with ordinality as t(v, o)",
+            "insert into replicant.syscall(pid, quantum, first_seq, vals) values ($1, $2, $3, $4)",
             None,
-            &[a(pid), a(row.sys_seq), a(q.sys.clone())],
+            &[a(pid), a(new_quantum), a(row.sys_seq + 1), a(q.sys.clone())],
         )
         .unwrap_or_else(|e| error!("{e}"));
     }

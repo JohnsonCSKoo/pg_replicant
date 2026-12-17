@@ -21,6 +21,7 @@ wal_level = logical
 max_wal_senders = 10
 max_replication_slots = 10
 max_logical_replication_workers = 8
+max_worker_processes = 32
 shared_buffers = 512MB
 max_wal_size = 8GB
 checkpoint_timeout = 30min

@@ -1,6 +1,10 @@
 # Shared settings. Sourced by the other scripts (Git Bash on Windows, or any POSIX shell).
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PGBIN="${PGBIN:-$ROOT/pgdist/bin}"   # relocatable copy that holds the pg_replicant extension
+# the relocatable copy in ./pgdist holds the pg_replicant extension; before the first
+# build_ext.sh it does not exist yet, so fall back to the system install
+if [ -z "${PGBIN:-}" ]; then
+  if [ -x "$ROOT/pgdist/bin/pg_ctl.exe" ]; then PGBIN="$ROOT/pgdist/bin"; else PGBIN="/c/Program Files/PostgreSQL/17/bin"; fi
+fi
 export PATH="$PGBIN:$PATH"
 export PGUSER=postgres PGHOST=localhost
 PORT_A=5433

@@ -11,7 +11,7 @@ OUT="$ROOT/results/m1_correctness.txt"
 : > "$OUT"
 log() { echo "$*" | tee -a "$OUT"; }
 fp() { $1 "select count(*) || ' outputs, md5 ' || coalesce(md5(string_agg(val::text, ',' order by seq)), '-')
-             from replicant.output where pid = $2"; }
+             from replicant.output_flat where pid = $2"; }
 psqla() { psql -X -q -At -v ON_ERROR_STOP=1 -p $PORT_A -d $DB "$@"; }
 psqlb() { psql -X -q -At -v ON_ERROR_STOP=1 -p $PORT_B -d $DB "$@"; }
 verdict() { [ "$1" = "$2" ] && echo PASS || echo FAIL; }
@@ -31,7 +31,7 @@ bash "$ROOT/scripts/m1_init.sh" >/dev/null
 
 log "== reference: uninterrupted runs on A (state mode, 1M fuel per quantum) =="
 # Spawn each right before running it: an owner that does not step a process for longer than
-# the lease (5 s) loses it, by design.
+# the lease (10 s) loses it, by design.
 sr() { psqla -c "select replicant.spawn($1, $2, $3)" -c "call replicant.run($1)" >/dev/null; }
 sr 10 1 "'{2000}'"; sr 11 2 "'{3}'"; sr 12 3 "$CHURN"
 psqla -c "select replicant.spawn(13, 4)" \
@@ -87,7 +87,7 @@ for p in 30 31; do
   until [ -n "$(qb "select replicant.acquire($p)")" ]; do sleep 0.05; done
 done
 T_ACQ=$(date +%s.%N)
-log "B saw pid 30 at quantum $B_SEEN_30, pid 31 at quantum $B_SEEN_31 ($B_INPUTS inputs); acquired both $(awk "BEGIN{printf \"%.2f\", $T_ACQ - $T_CRASH}") s after the crash (lease 5 s)"
+log "B saw pid 30 at quantum $B_SEEN_30, pid 31 at quantum $B_SEEN_31 ($B_INPUTS inputs); acquired both $(awk "BEGIN{printf \"%.2f\", $T_ACQ - $T_CRASH}") s after the crash (lease 10 s)"
 # the client reconnects to B and sends the inputs B has not seen, then the terminating 0
 qb "insert into replicant.input select 31, g, case when g <= $N_IN then g else 0 end
       from generate_series($B_INPUTS + 1, $N_IN + 1) g"
@@ -132,9 +132,9 @@ qa "call replicant.run(40)" >/dev/null &
 RP=$!
 CS=$(psql -X -q -At -v ON_ERROR_STOP=1 -p $PORT_B -d child \
   -c "update replicant.proc set pid = 140, owner = 'C', epoch = 1, lease_incarnation = null,
-             lease_until = now() + interval '5 s' where pid = 40" \
+             lease_until = now() + interval '10 s' where pid = 40" \
   -c "call replicant.run(140)" -c "$REBUILD_STATS" | tail -1)
 wait $RP
-P=$(fp qa 40); C=$(qc "select count(*) || ' outputs, md5 ' || md5(string_agg(val::text, ',' order by seq)) from replicant.output where pid = 140")
+P=$(fp qa 40); C=$(qc "select count(*) || ' outputs, md5 ' || md5(string_agg(val::text, ',' order by seq)) from replicant.output_flat where pid = 140")
 log "parent pid 40 final: $P -> $(verdict "$P" "$REF_CHURN")"
 log "child pid 140 final ($CS): $C -> $(verdict "$C" "$REF_CHURN")"

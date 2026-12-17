@@ -5,19 +5,19 @@ churn    73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905, 300001 steps, 1125 qu
 accum    400 outputs, md5 6d89ca2004c9e014a4d565579e5b7850, 1 quanta, 401 syscalls logged
 
 == case 1: live migration A -> B while running, replication stays on (churn) ==
-checkpoint_every=1: A handed off at 29 quanta, 8732 steps (epoch 2); B: 1 rebuild, 0 steps replayed, 4.9 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
-checkpoint_every=10: A handed off at 456 quanta, 121579 steps (epoch 2); B: 1 rebuild, 1560 steps replayed, 7.7 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
-checkpoint_every=100: A handed off at 1125 quanta, 300001 steps (epoch 2); B: 0 rebuild, 0 steps replayed, 0.0 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
+checkpoint_every=1: A handed off at 19 quanta, 6080 steps (epoch 2); B: 1 rebuild, 0 steps replayed, 5.2 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
+checkpoint_every=10: A handed off at 260 quanta, 69948 steps (epoch 2); B: 1 rebuild, 0 steps replayed, 5.8 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
+checkpoint_every=100: A handed off at 484 quanta, 128921 steps (epoch 2); B: 1 rebuild, 22074 steps replayed, 16.8 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
 A stepping pid 20 after handing it off: not-owner
 
 == case 2: crash of A, synchronous replication, replay mode (checkpoint_every=10) ==
-B saw pid 30 at quantum 231, pid 31 at quantum 15 (15 inputs); acquired both 4.94 s after the crash (lease 5 s)
-B pid 30 (churn): 1 rebuild, 255 steps replayed, 7.0 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
-B pid 31 (accum): 1 rebuild, 10 steps replayed, 3.5 ms; final 400 outputs, md5 6d89ca2004c9e014a4d565579e5b7850 -> PASS
-A after restart: local pid 30 quantum 231 (B saw 231), pid 31 quantum 15 (B saw 15): 0 and 0 quanta committed locally on A but never acknowledged
-A after restart, its row says owner A with lease until 16:04:12.411 (now 16:05:04.952); A stepping pid 30: lease-expired
+B saw pid 30 at quantum 369, pid 31 at quantum 19 (18 inputs); acquired both 10.10 s after the crash (lease 10 s)
+B pid 30 (churn): 1 rebuild, 2355 steps replayed, 7.9 ms; final 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
+B pid 31 (accum): 1 rebuild, 18 steps replayed, 4.8 ms; final 400 outputs, md5 6d89ca2004c9e014a4d565579e5b7850 -> PASS
+A after restart: local pid 30 quantum 369 (B saw 369), pid 31 quantum 19 (B saw 19): 0 and 0 quanta committed locally on A but never acknowledged
+A after restart, its row says owner A with lease until 16:22:06.390 (now 16:22:42.132); A stepping pid 30: lease-expired
 
 == case 3: fork pid 40 into database 'child' with a row-filtered publication ==
 child sees pids: 40 (parent has 40,41); fork point quantum 30
 parent pid 40 final: 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
-child pid 140 final (1 rebuild, 0 steps replayed, 4.4 ms): 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
+child pid 140 final (1 rebuild, 0 steps replayed, 4.1 ms): 73 outputs, md5 13568aa5b082fca52eb9a7d8f40db905 -> PASS
