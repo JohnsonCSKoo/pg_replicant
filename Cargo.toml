@@ -2,6 +2,7 @@
 [workspace]
 members = ["crates/replicant-core", "crates/replicant-bench"]
 resolver = "2"
+exclude = ["extension", "guests"]
 
 [profile.release]
 opt-level = 3

@@ -1,6 +1,6 @@
 # Shared settings. Sourced by the other scripts (Git Bash on Windows, or any POSIX shell).
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PGBIN="${PGBIN:-/c/Program Files/PostgreSQL/17/bin}"
+PGBIN="${PGBIN:-$ROOT/pgdist/bin}"   # relocatable copy that holds the pg_replicant extension
 export PATH="$PGBIN:$PATH"
 export PGUSER=postgres PGHOST=localhost
 PORT_A=5433

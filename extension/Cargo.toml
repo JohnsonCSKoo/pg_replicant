@@ -1,0 +1,47 @@
+[package]
+name = "pg_replicant"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["pg17"]
+pg15 = ["pgrx/pg15", "pgrx-tests/pg15" ]
+pg16 = ["pgrx/pg16", "pgrx-tests/pg16" ]
+pg17 = ["pgrx/pg17", "pgrx-tests/pg17" ]
+pg18 = ["pgrx/pg18", "pgrx-tests/pg18" ]
+pg19 = ["pgrx/pg19", "pgrx-tests/pg19" ]
+pg_test = []
+pg_bench = ["dep:pgrx-bench"]
+
+[dependencies]
+pgrx = "=0.20.1"
+
+[dependencies.pgrx-bench]
+version = "=0.20.1"
+optional = true
+
+[dev-dependencies]
+[dev-dependencies.pgrx-tests]
+version = "=0.20.1"
+
+[profile.dev]
+panic = "unwind"
+
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release]
+panic = "unwind"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+
+[workspace]
+
+# pgrx 0.20.1 does not compile on Windows/MSVC: its generated CHECK_FOR_INTERRUPTS translation
+# mistypes the WIN32 ternary. vendor/pgrx is 0.20.1 with the two call sites hand-written.
+[patch.crates-io]
+pgrx = { path = "vendor/pgrx" }
