@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 444" width="830" height="444" role="img" aria-labelledby="cr-title cr-desc">
+  <title id="cr-title">Checkpoint and replay timeline and process rebuild flow</title>
+  <desc id="cr-desc">Two-band diagram showing replay mode execution on Node A (with periodic page checkpoints Qk writing dirty 4 KB pages and globals, and intermediate logged quanta Qk+1 to Qk+3 writing only proc, output, and syscall rows) and how a cold rebuild restores checkpoint Qk and deterministically replays Qk+1 through Qk+3 while verifying outputs.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; }
+    </style>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+
+  <!-- Card background -->
+  <rect x="0.5" y="0.5" width="829" height="443" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="22" y="32" class="sans" font-size="16.5" font-weight="700" fill="#0F172A">Checkpoint &amp; Replay: Periodic Page Diffs with Deterministic Tail Replay</text>
+  <text x="22" y="51" class="sans" font-size="12.5" fill="#475569">Replay mode logs small metadata/output/syscall rows between periodic 4 KB page checkpoints.</text>
+
+  <!-- ==================== BAND 1: TIMELINE ==================== -->
+  <rect x="20" y="66" width="790" height="148" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="34" y="88" class="sans" font-size="13" font-weight="700" fill="#0F172A">1. Execution timeline on Node A</text>
+  <text x="796" y="88" text-anchor="end" class="mono" font-size="12" fill="#475569">checkpoint_ms = 250..1000 ms (or checkpoint_every = K)</text>
+
+  <!-- Q0 spawn -->
+  <rect x="34" y="102" width="66" height="62" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.3"/>
+  <text x="67" y="127" text-anchor="middle" class="mono" font-size="12.5" font-weight="700" fill="#0F172A">Q0</text>
+  <text x="67" y="146" text-anchor="middle" class="sans" font-size="12" fill="#475569">spawn</text>
+
+  <line x1="100" y1="133" x2="115" y2="133" stroke="#475569" stroke-width="1.6" marker-end="url(#arr-slate)"/>
+
+  <!-- Ellipsis -->
+  <rect x="119" y="102" width="44" height="62" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="4,3"/>
+  <text x="141" y="138" text-anchor="middle" class="sans" font-size="14" font-weight="700" fill="#64748B">...</text>
+
+  <line x1="163" y1="133" x2="178" y2="133" stroke="#475569" stroke-width="1.6" marker-end="url(#arr-slate)"/>
+
+  <!-- Qk CHECKPOINT -->
+  <rect x="182" y="100" width="166" height="66" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="2"/>
+  <rect x="186" y="104" width="158" height="58" rx="4" fill="none" stroke="#FCD34D" stroke-width="1"/>
+  <text x="265" y="121" text-anchor="middle" class="sans" font-size="12.5" font-weight="700" fill="#92400E">Qk · CHECKPOINT</text>
+  <text x="265" y="139" text-anchor="middle" class="sans" font-size="12" fill="#78350F">dirty 4 KB pages (lz4)</text>
+  <text x="265" y="155" text-anchor="middle" class="mono" font-size="12" fill="#92400E">+ ck_globals, ck_*</text>
+
+  <line x1="348" y1="133" x2="365" y2="133" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Qk+1 -->
+  <rect x="369" y="102" width="124" height="62" rx="6" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.3"/>
+  <text x="431" y="124" text-anchor="middle" class="mono" font-size="12.5" font-weight="700" fill="#1E40AF">Qk+1</text>
+  <text x="431" y="141" text-anchor="middle" class="sans" font-size="12" fill="#334155">log only</text>
+  <text x="431" y="156" text-anchor="middle" class="mono" font-size="12" fill="#475569">proc+out+sys</text>
+
+  <line x1="493" y1="133" x2="510" y2="133" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Qk+2 -->
+  <rect x="514" y="102" width="124" height="62" rx="6" fill="#EFF6FF" stroke="#60A5FA" stroke-width="1.3"/>
+  <text x="576" y="124" text-anchor="middle" class="mono" font-size="12.5" font-weight="700" fill="#1E40AF">Qk+2</text>
+  <text x="576" y="141" text-anchor="middle" class="sans" font-size="12" fill="#334155">log only</text>
+  <text x="576" y="156" text-anchor="middle" class="mono" font-size="12" fill="#475569">proc+out+sys</text>
+
+  <line x1="638" y1="133" x2="655" y2="133" stroke="#2563EB" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+
+  <!-- Qk+3 current -->
+  <rect x="659" y="102" width="137" height="62" rx="6" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="727.5" y="124" text-anchor="middle" class="mono" font-size="12.5" font-weight="700" fill="#1E40AF">Qk+3 (latest)</text>
+  <text x="727.5" y="141" text-anchor="middle" class="sans" font-size="12" fill="#1E3A8A">log only</text>
+  <text x="727.5" y="156" text-anchor="middle" class="mono" font-size="12" fill="#1E40AF">proc+out+sys</text>
+
+  <!-- Tail bracket under Qk+1 .. Qk+3 -->
+  <path d="M 372 172 L 372 182 L 793 182 L 793 172" fill="none" stroke="#2563EB" stroke-width="1.4"/>
+  <!-- Left & right notes placed cleanly outside the vertical connector lanes (x=232 and x=402) -->
+  <text x="34" y="200" class="sans" font-size="12" fill="#92400E">State mode (K=1): every Q</text>
+  <text x="416" y="200" class="sans" font-size="12" font-weight="600" fill="#1E40AF">Logged tail since checkpoint (small WAL, no page rows)</text>
+
+  <!-- ==================== BAND 2: REBUILD ==================== -->
+  <rect x="20" y="242" width="790" height="148" rx="8" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="34" y="264" class="sans" font-size="13" font-weight="700" fill="#0F172A">2. Cold rebuild</text>
+  <text x="796" y="264" text-anchor="end" class="mono" font-size="12" fill="#475569">rebuild() in extension/src/lib.rs</text>
+
+  <!-- Step A: Restore -->
+  <rect x="34" y="276" width="234" height="98" rx="6" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+  <text x="46" y="296" class="sans" font-size="12.5" font-weight="700" fill="#92400E">A. Restore checkpoint Qk</text>
+  <text x="46" y="316" class="sans" font-size="12" fill="#334155">• Read 4 KB pages from</text>
+  <text x="56" y="332" class="mono" font-size="12" fill="#0F172A">replicant.page</text>
+  <text x="46" y="350" class="sans" font-size="12" fill="#334155">• Restore ck_globals</text>
+  <text x="46" y="366" class="sans" font-size="12" fill="#475569">(or spawn if ck_mem_pages = 0)</text>
+
+  <line x1="268" y1="325" x2="293" y2="325" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+
+  <!-- Step B: Replay -->
+  <rect x="297" y="276" width="286" height="98" rx="6" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="309" y="296" class="sans" font-size="12.5" font-weight="700" fill="#1E40AF">B. Replay Qk+1 .. Qk+3</text>
+  <text x="309" y="316" class="sans" font-size="12" fill="#334155">• Feed logged returns from replicant.syscall</text>
+  <text x="309" y="334" class="sans" font-size="12" fill="#334155">• Re-execute steps - ck_steps steps</text>
+  <text x="309" y="352" class="sans" font-size="12" fill="#334155">• Check emitted outputs == replicant.output</text>
+  <text x="309" y="367" class="sans" font-size="12" fill="#991B1B">  (aborts with "replay diverged" on mismatch)</text>
+
+  <line x1="583" y1="325" x2="608" y2="325" stroke="#0D9488" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+
+  <!-- Step C: Ready -->
+  <rect x="612" y="276" width="184" height="98" rx="6" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5"/>
+  <text x="624" y="296" class="sans" font-size="12.5" font-weight="700" fill="#115E59">C. Exact state at Qk+3</text>
+  <text x="624" y="318" class="sans" font-size="12" fill="#334155">• Cached hot instance</text>
+  <text x="624" y="336" class="sans" font-size="12" fill="#334155">• Ready to run Qk+4</text>
+  <text x="624" y="354" class="sans" font-size="12" fill="#334155">• Cold rebuild bounded</text>
+  <text x="624" y="369" class="sans" font-size="12" fill="#475569">  by one interval</text>
+
+  <!-- Vertical connectors drawn ON TOP of Band 2 card, in clean text-free lanes (x=232 and x=402) -->
+  <line x1="232" y1="166" x2="232" y2="271" stroke="#D97706" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <line x1="402" y1="182" x2="402" y2="271" stroke="#2563EB" stroke-width="2" marker-end="url(#arr-blue)"/>
+
+  <!-- Footer contrasting Hot Standby -->
+  <rect x="20" y="402" width="790" height="28" rx="5" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="32" y="420" class="sans" font-size="12" fill="#115E59"><tspan font-weight="700">Hot standby (standby = on):</tspan> B continuously replays each logged quantum under REPEATABLE READ, skipping cold rebuild on takeover.</text>
+</svg>

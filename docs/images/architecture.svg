@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 570" width="830" height="570" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">pg_replicant system architecture across Node A and Node B</title>
+  <desc id="arch-desc">Architecture diagram of Node A (owner) and Node B (standby). On Node A, sharded background workers cache hot wasmtime instances and commit one quantum per transaction to replicant.* tables, which flow through row-filtered publications (pid mod N = i) over one-way synchronous logical replication to Node B. On Node B, parallel apply workers run the proc_apply_fence BEFORE UPDATE trigger before writing replicated tables, and standby background workers replay logged quanta under REPEATABLE READ into hot wasmtime instances for 3 to 4 ms takeover after acquire.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; }
+    </style>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="0.5" y="0.5" width="829" height="569" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="22" y="32" class="sans" font-size="16.5" font-weight="700" fill="#0F172A">Architecture: Sharded Workers, Sync Logical Replication &amp; Hot Standby</text>
+  <text x="22" y="51" class="sans" font-size="12.5" fill="#475569">Background workers shard by pid % n; row-filtered publications fan out apply; trigger fences stale owners.</text>
+
+  <!-- ==================== NODE A (LEFT) ==================== -->
+  <rect x="20" y="66" width="340" height="456" rx="8" fill="#F8FAFC" stroke="#2563EB" stroke-width="1.6"/>
+  <path d="M 20 74 Q 20 66 28 66 L 352 66 Q 360 66 360 74 L 360 98 L 20 98 Z" fill="#DBEAFE"/>
+  <line x1="20" y1="98" x2="360" y2="98" stroke="#93C5FD" stroke-width="1"/>
+  <text x="32" y="87" class="sans" font-size="13.5" font-weight="700" fill="#1E40AF">Node A · Primary Owner</text>
+  <text x="348" y="87" text-anchor="end" class="mono" font-size="12" fill="#1E40AF">node_name='A'</text>
+
+  <!-- Box A1: Background Workers -->
+  <rect x="34" y="110" width="312" height="146" rx="7" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.3"/>
+  <text x="46" y="130" class="sans" font-size="13" font-weight="700" fill="#3730A3">Background Workers (bgworker i)</text>
+  <text x="46" y="147" class="mono" font-size="12" fill="#475569">start_workers(n) · pid % n = i</text>
+
+  <rect x="46" y="156" width="288" height="36" rx="5" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1"/>
+  <text x="56" y="173" class="sans" font-size="12" font-weight="600" fill="#0F172A">Cached hot wasmtime instance</text>
+  <text x="56" y="187" class="mono" font-size="12" fill="#475569">keyed by (run_epoch, quantum, steps)</text>
+
+  <text x="46" y="211" class="sans" font-size="12" fill="#334155">• Runs step() up to fuel_per_quantum</text>
+  <text x="46" y="228" class="sans" font-size="12" fill="#334155">• 1 quantum = 1 txn: 1) lock &amp; update proc,</text>
+  <text x="46" y="245" class="sans" font-size="12" fill="#334155">  2) output / syscall, 3) dirty 4 KB pages</text>
+
+  <!-- Arrow A1 -> A2 -->
+  <line x1="190" y1="256" x2="190" y2="281" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <text x="199" y="273" class="sans" font-size="12" fill="#1E40AF">SPI commit (1 txn / quantum)</text>
+
+  <!-- Box A2: replicant.* Tables -->
+  <rect x="34" y="286" width="312" height="108" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3"/>
+  <text x="46" y="306" class="mono" font-size="12.5" font-weight="700" fill="#0F172A">replicant.* tables</text>
+
+  <rect x="46" y="315" width="76" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="84" y="331" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#1E40AF">proc</text>
+
+  <rect x="128" y="315" width="122" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="189" y="331" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#1E40AF">page (4 KB lz4)</text>
+
+  <rect x="256" y="315" width="78" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="295" y="331" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#1E40AF">output</text>
+
+  <rect x="46" y="345" width="90" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="91" y="361" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#1E40AF">syscall</text>
+
+  <rect x="142" y="345" width="84" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="184" y="361" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#1E40AF">input</text>
+
+  <rect x="232" y="345" width="102" height="24" rx="4" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1"/>
+  <text x="283" y="361" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#1E40AF">program</text>
+
+  <text x="46" y="386" class="sans" font-size="12" fill="#475569">Local only (not replicated): worker_stat</text>
+
+  <!-- Arrow A2 -> A3 -->
+  <line x1="190" y1="394" x2="190" y2="419" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arr-blue)"/>
+  <text x="199" y="411" class="sans" font-size="12" fill="#1E40AF">WAL logical decoding</text>
+
+  <!-- Box A3: Row-Filtered Publications -->
+  <rect x="34" y="424" width="312" height="84" rx="7" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.3"/>
+  <text x="46" y="445" class="sans" font-size="13" font-weight="700" fill="#1E40AF">Row-Filtered Publications</text>
+  <text x="46" y="465" class="mono" font-size="12" fill="#0F172A">pub_rep_i: WHERE (pid % N = i)</text>
+  <text x="46" y="483" class="sans" font-size="12" fill="#334155">5 process tables sharded across N pubs</text>
+  <text x="46" y="499" class="mono" font-size="12" fill="#475569">pub_prog: replicant.program</text>
+
+  <!-- ==================== REPLICATION CHANNEL (CENTER) ==================== -->
+  <!-- Route from A3 right edge -> up -> B1 left edge -->
+  <path d="M 346 466 L 415 466 L 415 162 L 470 162" fill="none" stroke="#0D9488" stroke-width="2.6"/>
+
+  <!-- Label badge on channel -->
+  <rect x="366" y="280" width="98" height="100" rx="6" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.4"/>
+  <text x="415" y="299" text-anchor="middle" class="sans" font-size="12" font-weight="700" fill="#115E59">Sync Logical</text>
+  <text x="415" y="315" text-anchor="middle" class="sans" font-size="12" font-weight="700" fill="#115E59">Replication</text>
+  <line x1="376" y1="323" x2="454" y2="323" stroke="#CCFBF1" stroke-width="1"/>
+  <text x="415" y="339" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0F172A">A → B only</text>
+  <text x="415" y="356" text-anchor="middle" class="mono" font-size="12" fill="#475569">FIRST N</text>
+  <text x="415" y="372" text-anchor="middle" class="mono" font-size="12" fill="#475569">sub_rep_i</text>
+
+  <!-- ==================== NODE B (RIGHT) ==================== -->
+  <rect x="470" y="66" width="340" height="456" rx="8" fill="#F8FAFC" stroke="#0D9488" stroke-width="1.6"/>
+  <path d="M 470 74 Q 470 66 478 66 L 802 66 Q 810 66 810 74 L 810 98 L 470 98 Z" fill="#CCFBF1"/>
+  <line x1="470" y1="98" x2="810" y2="98" stroke="#5EEAD4" stroke-width="1"/>
+  <line x1="460" y1="162" x2="482" y2="162" stroke="#0D9488" stroke-width="2.6" marker-end="url(#arr-teal)"/>
+  <text x="482" y="87" class="sans" font-size="13.5" font-weight="700" fill="#115E59">Node B · Standby / Replica</text>
+  <text x="798" y="87" text-anchor="end" class="mono" font-size="12" fill="#115E59">node_name='B'</text>
+
+  <!-- Box B1: Subscriptions, Apply Workers & Fence -->
+  <rect x="484" y="110" width="312" height="146" rx="7" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.3"/>
+  <text x="496" y="130" class="sans" font-size="13" font-weight="700" fill="#115E59">Subscriptions &amp; Apply Workers</text>
+  <text x="496" y="148" class="mono" font-size="12" fill="#334155">sub_rep_0..N-1 (parallel apply)</text>
+  <text x="496" y="165" class="mono" font-size="12" fill="#475569">synchronous_commit = on</text>
+
+  <!-- Apply fence highlight box -->
+  <rect x="496" y="176" width="288" height="70" rx="5" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.3"/>
+  <text x="506" y="195" class="mono" font-size="12" font-weight="700" fill="#991B1B">TRIGGER proc_apply_fence</text>
+  <text x="506" y="212" class="sans" font-size="12" fill="#7F1D1D">BEFORE UPDATE ON proc (ENABLE REPLICA)</text>
+  <text x="506" y="229" class="sans" font-size="12" fill="#7F1D1D">Rejects older epoch or quantum → blocks A</text>
+
+  <!-- Arrow B1 -> B2 -->
+  <line x1="640" y1="256" x2="640" y2="281" stroke="#0D9488" stroke-width="1.8" marker-end="url(#arr-teal)"/>
+  <text x="649" y="273" class="sans" font-size="12" fill="#115E59">Applies &amp; ACKs commit</text>
+
+  <!-- Box B2: replicant.* Tables -->
+  <rect x="484" y="286" width="312" height="108" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3"/>
+  <text x="496" y="306" class="mono" font-size="12.5" font-weight="700" fill="#0F172A">replicant.* tables (replica)</text>
+
+  <rect x="496" y="315" width="76" height="24" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="534" y="331" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#115E59">proc</text>
+
+  <rect x="578" y="315" width="122" height="24" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="639" y="331" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#115E59">page (4 KB lz4)</text>
+
+  <rect x="706" y="315" width="78" height="24" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="745" y="331" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#115E59">output</text>
+
+  <rect x="496" y="345" width="90" height="24" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="541" y="361" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#115E59">syscall</text>
+
+  <rect x="592" y="345" width="84" height="24" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="634" y="361" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#115E59">input</text>
+
+  <rect x="682" y="345" width="102" height="24" rx="4" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1"/>
+  <text x="733" y="361" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#115E59">program</text>
+
+  <text x="496" y="386" class="sans" font-size="12" fill="#475569">Local only (not replicated): worker_stat</text>
+
+  <!-- Dashed read arrow B2 -> B3 -->
+  <line x1="640" y1="394" x2="640" y2="419" stroke="#475569" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arr-slate)"/>
+  <text x="649" y="411" class="sans" font-size="12" fill="#334155">REPEATABLE READ poll</text>
+
+  <!-- Box B3: Hot Standby Workers -->
+  <rect x="484" y="424" width="312" height="84" rx="7" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.3"/>
+  <text x="496" y="444" class="sans" font-size="13" font-weight="700" fill="#3730A3">Hot Standby Workers (standby = on)</text>
+  <text x="496" y="462" class="sans" font-size="12" fill="#334155">• Follows pid % n = i; replays into hot copy</text>
+  <text x="496" y="479" class="sans" font-size="12" fill="#334155">• Verifies outputs; resets shadow at checkpoints</text>
+  <text x="496" y="497" class="sans" font-size="12" font-weight="600" fill="#115E59">• Continues in 3–4 ms after acquire(force)</text>
+
+  <!-- Footer -->
+  <line x1="20" y1="534" x2="810" y2="534" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="22" y="554" class="sans" font-size="12" fill="#475569">Fast failover requires an external monitor calling acquire(pid, force =&gt; true) on B with synchronous replication active.</text>
+</svg>

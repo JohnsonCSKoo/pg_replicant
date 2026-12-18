@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 390" width="830" height="390" role="img" aria-labelledby="ov-title ov-desc">
+  <title id="ov-title">pg_replicant overview: WebAssembly process state in PostgreSQL tables</title>
+  <desc id="ov-desc">Diagram showing how a running WebAssembly process maps its mutable globals, 4 KB linear memory pages, outputs, and input queue/syscall log into replicant.* tables in PostgreSQL 17 on Node A, committing one quantum per SQL transaction, and replicating one-way via logical replication to Node B where a standby can continue the process.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; }
+    </style>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arrow-rep" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+
+  <!-- Card background (readable on both light and dark pages) -->
+  <rect x="0.5" y="0.5" width="829" height="389" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+
+  <!-- Header -->
+  <text x="22" y="32" class="sans" font-size="16.5" font-weight="700" fill="#0F172A">WebAssembly process state as PostgreSQL 17 rows</text>
+  <text x="22" y="51" class="sans" font-size="12.5" fill="#475569">Each scheduling slice (quantum) commits atomically in one SQL transaction and replicates one-way to Node B.</text>
+
+  <!-- Column 1: Running Wasm Process -->
+  <rect x="20" y="68" width="196" height="270" rx="8" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/>
+  <text x="32" y="90" class="sans" font-size="13.5" font-weight="700" fill="#3730A3">Wasm Process</text>
+  <text x="32" y="107" class="sans" font-size="12" fill="#475569">wasmtime instance · step()</text>
+
+  <rect x="30" y="120" width="176" height="46" rx="6" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.2"/>
+  <text x="40" y="139" class="sans" font-size="12.5" font-weight="600" fill="#0F172A">Mutable Globals</text>
+  <text x="40" y="156" class="mono" font-size="12" fill="#475569">__stack_pointer, state</text>
+
+  <rect x="30" y="174" width="176" height="46" rx="6" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.2"/>
+  <text x="40" y="193" class="sans" font-size="12.5" font-weight="600" fill="#0F172A">Linear Memory</text>
+  <text x="40" y="210" class="sans" font-size="12" fill="#475569">4 KB dirty pages</text>
+
+  <rect x="30" y="228" width="176" height="46" rx="6" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.2"/>
+  <text x="40" y="247" class="sans" font-size="12.5" font-weight="600" fill="#0F172A">Process Outputs</text>
+  <text x="40" y="264" class="mono" font-size="12" fill="#475569">env.out(i64)</text>
+
+  <rect x="30" y="282" width="176" height="46" rx="6" fill="#FFFFFF" stroke="#A5B4FC" stroke-width="1.2"/>
+  <text x="40" y="301" class="sans" font-size="12.5" font-weight="600" fill="#0F172A">Blocking Inputs</text>
+  <text x="40" y="318" class="mono" font-size="12" fill="#475569">env.input() -&gt; i64</text>
+
+  <!-- Mapping arrows Col 1 -> Col 2 -->
+  <line x1="216" y1="143" x2="251" y2="143" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <line x1="216" y1="197" x2="251" y2="197" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <line x1="216" y1="251" x2="251" y2="251" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+  <line x1="218" y1="305" x2="251" y2="305" stroke="#4F46E5" stroke-width="1.8" marker-start="url(#arrow-indigo)" marker-end="url(#arrow-indigo)"/>
+
+  <!-- Column 2: Node A (Owner) -->
+  <rect x="256" y="68" width="234" height="270" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.5"/>
+  <text x="268" y="90" class="sans" font-size="13.5" font-weight="700" fill="#1E40AF">Node A · Postgres 17</text>
+  <rect x="422" y="75" width="58" height="20" rx="4" fill="#2563EB"/>
+  <text x="451" y="89" text-anchor="middle" class="sans" font-size="12" font-weight="700" fill="#FFFFFF">OWNER</text>
+  <text x="268" y="107" class="sans" font-size="12" fill="#1E40AF">1 quantum = 1 SQL transaction</text>
+
+  <rect x="266" y="120" width="214" height="46" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="276" y="139" class="mono" font-size="12.5" font-weight="700" fill="#0F172A">replicant.proc</text>
+  <text x="276" y="156" class="sans" font-size="12" fill="#475569">owner, epoch, lease, globals</text>
+
+  <rect x="266" y="174" width="214" height="46" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="276" y="193" class="mono" font-size="12.5" font-weight="700" fill="#0F172A">replicant.page</text>
+  <text x="276" y="210" class="sans" font-size="12" fill="#475569">4 KB pages (lz4 TOAST)</text>
+
+  <rect x="266" y="228" width="214" height="46" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="276" y="247" class="mono" font-size="12.5" font-weight="700" fill="#0F172A">replicant.output</text>
+  <text x="276" y="264" class="sans" font-size="12" fill="#475569">bigint[] row per quantum</text>
+
+  <rect x="266" y="282" width="214" height="46" rx="6" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.2"/>
+  <text x="276" y="301" class="mono" font-size="12.5" font-weight="700" fill="#0F172A">replicant.input / syscall</text>
+  <text x="276" y="318" class="sans" font-size="12" fill="#475569">input queue &amp; logged returns</text>
+
+  <!-- Center Logical Replication Arrow (A -> B only) -->
+  <text x="537" y="168" text-anchor="middle" class="sans" font-size="12.5" font-weight="700" fill="#0F172A">Logical</text>
+  <text x="537" y="184" text-anchor="middle" class="sans" font-size="12.5" font-weight="700" fill="#0F172A">Replication</text>
+  <line x1="494" y1="201" x2="577" y2="201" stroke="#0D9488" stroke-width="3" marker-end="url(#arrow-rep)"/>
+  <text x="537" y="222" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#115E59">A → B only</text>
+  <text x="537" y="239" text-anchor="middle" class="sans" font-size="12" fill="#475569">sync rep for</text>
+  <text x="537" y="254" text-anchor="middle" class="sans" font-size="12" fill="#475569">safe takeover</text>
+
+  <!-- Column 3: Node B (Standby) -->
+  <rect x="584" y="68" width="226" height="270" rx="8" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.5"/>
+  <text x="596" y="90" class="sans" font-size="13.5" font-weight="700" fill="#115E59">Node B · Postgres 17</text>
+  <rect x="734" y="75" width="68" height="20" rx="4" fill="#0D9488"/>
+  <text x="768" y="89" text-anchor="middle" class="sans" font-size="12" font-weight="700" fill="#FFFFFF">STANDBY</text>
+  <text x="596" y="107" class="sans" font-size="12" fill="#115E59">Consistent replicated prefix</text>
+
+  <!-- Replicated tables box -->
+  <rect x="594" y="120" width="206" height="90" rx="6" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.2"/>
+  <text x="604" y="139" class="sans" font-size="12.5" font-weight="700" fill="#0F172A">Replicated Tables</text>
+  <text x="604" y="157" class="mono" font-size="12" fill="#334155">proc, page, output,</text>
+  <text x="604" y="173" class="mono" font-size="12" fill="#334155">input, syscall, program</text>
+  <rect x="604" y="182" width="186" height="21" rx="4" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1"/>
+  <text x="697" y="196.5" text-anchor="middle" class="mono" font-size="12" font-weight="600" fill="#991B1B">+ proc_apply_fence</text>
+
+  <!-- Down arrow -->
+  <line x1="697" y1="210" x2="697" y2="229" stroke="#0D9488" stroke-width="1.8" marker-end="url(#arrow-teal)"/>
+
+  <!-- Continuable process box -->
+  <rect x="594" y="234" width="206" height="94" rx="6" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.2"/>
+  <text x="604" y="253" class="sans" font-size="12.5" font-weight="700" fill="#3730A3">Continuable Process</text>
+  <text x="604" y="272" class="sans" font-size="12" fill="#334155">• Hot standby replay, or</text>
+  <text x="604" y="289" class="sans" font-size="12" fill="#334155">• Cold checkpoint rebuild</text>
+  <text x="604" y="307" class="sans" font-size="12" font-weight="600" fill="#115E59">Continues via handoff / acquire</text>
+
+  <!-- Footer -->
+  <line x1="20" y1="352" x2="810" y2="352" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="22" y="373" class="sans" font-size="12" fill="#475569">Compiled Wasm binaries live in replicant.program. Logical replication is one-way (A → B); no automatic B → A reversal.</text>
+</svg>
