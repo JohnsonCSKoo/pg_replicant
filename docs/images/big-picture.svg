@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 344" width="830" height="344" role="img" aria-labelledby="bp-title bp-desc">
+  <title id="bp-title">How pg_replicant keeps a running WebAssembly program safe</title>
+  <desc id="bp-desc">High-level diagram showing a WebAssembly program running on Machine A, saving its state in Postgres, Postgres copying that state one-way to Postgres on Machine B, and Machine B continuing the program on crash, move, or fork.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 9.2 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+
+  <!-- Card background (readable on both light and dark GitHub themes) -->
+  <rect x="1" y="1" width="828" height="342" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="26" y="39" class="sans" font-size="22" font-weight="700" fill="#0F172A">How pg_replicant keeps a running program safe</text>
+  <text x="26" y="65" class="sans" font-size="16" fill="#475569">Program state lives in Postgres and copies one-way from Machine A to Machine B.</text>
+
+  <!-- ==================== MACHINE A (LEFT) ==================== -->
+  <rect x="26" y="84" width="318" height="210" rx="10" fill="#F8FAFC" stroke="#93C5FD" stroke-width="1.5"/>
+  <rect x="40" y="96" width="108" height="28" rx="6" fill="#2563EB"/>
+  <text x="94" y="116" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">Machine A</text>
+
+  <!-- Box 1: Running program -->
+  <rect x="40" y="134" width="290" height="60" rx="8" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.6"/>
+  <!-- Play icon -->
+  <circle cx="70" cy="164" r="15" fill="#4F46E5"/>
+  <polygon points="66,156 66,172 79,164" fill="#FFFFFF"/>
+  <text x="96" y="160" class="sans" font-size="17" font-weight="700" fill="#3730A3">Running program</text>
+  <text x="96" y="182" class="sans" font-size="16" fill="#475569">WebAssembly</text>
+
+  <!-- Down arrow: saves state -->
+  <line x1="112" y1="194" x2="112" y2="220" stroke="#4F46E5" stroke-width="2.4" marker-end="url(#arr-indigo)"/>
+  <text x="128" y="214" class="sans" font-size="16" font-weight="600" fill="#3730A3">saves state</text>
+
+  <!-- Box 2: Postgres on A -->
+  <rect x="40" y="226" width="290" height="56" rx="8" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.6"/>
+  <!-- Database cylinder icon -->
+  <path d="M 57 244 L 57 264 A 13 5 0 0 0 83 264 L 83 244 Z" fill="#DBEAFE" stroke="#1E40AF" stroke-width="1.8"/>
+  <path d="M 57 254 A 13 5 0 0 0 83 254" fill="none" stroke="#1E40AF" stroke-width="1.5"/>
+  <ellipse cx="70" cy="244" rx="13" ry="5" fill="#EFF6FF" stroke="#1E40AF" stroke-width="1.8"/>
+  <text x="96" y="251" class="sans" font-size="17" font-weight="700" fill="#1E40AF">Postgres</text>
+  <text x="96" y="272" class="sans" font-size="16" fill="#334155">Saved state</text>
+
+  <!-- ==================== ONE-WAY REPLICATION ARROW ==================== -->
+  <text x="415" y="228" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#0F766E">Copies</text>
+  <text x="415" y="246" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#0F766E">one-way</text>
+  <line x1="348" y1="258" x2="478" y2="258" stroke="#0D9488" stroke-width="3.2" marker-end="url(#arr-teal)"/>
+  <text x="415" y="282" text-anchor="middle" class="sans" font-size="16" fill="#475569">A → B only</text>
+
+  <!-- ==================== MACHINE B (RIGHT) ==================== -->
+  <rect x="486" y="84" width="318" height="210" rx="10" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.5"/>
+  <rect x="500" y="96" width="108" height="28" rx="6" fill="#0D9488"/>
+  <text x="554" y="116" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">Machine B</text>
+
+  <!-- Box 4: Continues program -->
+  <rect x="500" y="134" width="290" height="60" rx="8" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.8"/>
+  <!-- Play / resume icon -->
+  <circle cx="530" cy="164" r="15" fill="#0D9488"/>
+  <polygon points="526,156 526,172 539,164" fill="#FFFFFF"/>
+  <text x="556" y="160" class="sans" font-size="17" font-weight="700" fill="#115E59">Continues program</text>
+  <text x="556" y="182" class="sans" font-size="16" fill="#475569">On crash, move, or fork</text>
+
+  <!-- Up arrow: resumes -->
+  <line x1="572" y1="226" x2="572" y2="200" stroke="#0D9488" stroke-width="2.4" marker-end="url(#arr-teal)"/>
+  <text x="588" y="216" class="sans" font-size="16" font-weight="600" fill="#115E59">resumes from copy</text>
+
+  <!-- Box 3: Postgres on B -->
+  <rect x="500" y="226" width="290" height="56" rx="8" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.6"/>
+  <!-- Database cylinder icon -->
+  <path d="M 517 244 L 517 264 A 13 5 0 0 0 543 264 L 543 244 Z" fill="#CCFBF1" stroke="#115E59" stroke-width="1.8"/>
+  <path d="M 517 254 A 13 5 0 0 0 543 254" fill="none" stroke="#115E59" stroke-width="1.5"/>
+  <ellipse cx="530" cy="244" rx="13" ry="5" fill="#F0FDFA" stroke="#115E59" stroke-width="1.8"/>
+  <text x="556" y="251" class="sans" font-size="17" font-weight="700" fill="#115E59">Postgres</text>
+  <text x="556" y="272" class="sans" font-size="16" fill="#334155">Copied state</text>
+
+  <!-- Footer -->
+  <text x="26" y="324" class="sans" font-size="16" fill="#475569">Memory, progress, inputs, and outputs are saved together so Machine B can pick up cleanly.</text>
+</svg>

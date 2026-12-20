@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 296" width="830" height="296" role="img" aria-labelledby="sl-title sl-desc">
+  <title id="sl-title">The basic loop: run, save, copy, repeat</title>
+  <desc id="sl-desc">Three-step loop diagram showing Machine A running a short slice of a WebAssembly program, saving all state and outputs together in one Postgres transaction, Postgres copying the changes one-way to Machine B, and repeating.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+
+  <!-- Card background -->
+  <rect x="1" y="1" width="828" height="294" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="26" y="39" class="sans" font-size="22" font-weight="700" fill="#0F172A">The basic loop: run, save, copy, repeat</text>
+  <text x="26" y="65" class="sans" font-size="16" fill="#475569">Each short slice saves atomically so Machine B always sees a consistent point.</text>
+
+  <!-- Step 1: Run a little -->
+  <rect x="26" y="88" width="222" height="106" rx="10" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.8"/>
+  <circle cx="52" cy="116" r="14" fill="#4F46E5"/>
+  <text x="52" y="122" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="76" y="122" class="sans" font-size="18" font-weight="700" fill="#3730A3">Run a little</text>
+  <text x="42" y="156" class="sans" font-size="16" fill="#334155">Short slice of work</text>
+  <text x="42" y="178" class="sans" font-size="16" fill="#334155">on Machine A</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="248" y1="141" x2="294" y2="141" stroke="#2563EB" stroke-width="2.8" marker-end="url(#arr-blue)"/>
+
+  <!-- Step 2: Save together -->
+  <rect x="300" y="88" width="230" height="106" rx="10" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.8"/>
+  <circle cx="326" cy="116" r="14" fill="#2563EB"/>
+  <text x="326" y="122" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="350" y="122" class="sans" font-size="18" font-weight="700" fill="#1E40AF">Save together</text>
+  <text x="316" y="156" class="sans" font-size="16" fill="#334155">One Postgres transaction</text>
+  <text x="316" y="178" class="sans" font-size="16" fill="#334155">for state and outputs</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="530" y1="141" x2="576" y2="141" stroke="#0D9488" stroke-width="2.8" marker-end="url(#arr-teal)"/>
+
+  <!-- Step 3: Copy to B -->
+  <rect x="582" y="88" width="222" height="106" rx="10" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.8"/>
+  <circle cx="608" cy="116" r="14" fill="#0D9488"/>
+  <text x="608" y="122" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="632" y="122" class="sans" font-size="18" font-weight="700" fill="#115E59">Copy to B</text>
+  <text x="598" y="156" class="sans" font-size="16" fill="#334155">Postgres streams it</text>
+  <text x="598" y="178" class="sans" font-size="16" fill="#334155">one-way to Machine B</text>
+
+  <!-- Return arrow: Repeat -->
+  <path d="M 693 194 L 693 234 L 137 234 L 137 200" fill="none" stroke="#4F46E5" stroke-width="2.6" marker-end="url(#arr-indigo)"/>
+  <rect x="368" y="218" width="94" height="30" rx="15" fill="#FFFFFF" stroke="#4F46E5" stroke-width="1.6"/>
+  <text x="415" y="239" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#3730A3">Repeat</text>
+
+  <!-- Footer -->
+  <text x="26" y="276" class="sans" font-size="16" fill="#475569">Memory snapshots happen periodically; small step logs fill in the slices between them.</text>
+</svg>

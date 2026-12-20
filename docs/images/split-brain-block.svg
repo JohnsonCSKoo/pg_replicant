@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 336" width="830" height="336" role="img" aria-labelledby="sb-title sb-desc">
+  <title id="sb-title">What if Machine A is not really dead?</title>
+  <desc id="sb-desc">Diagram showing split-brain prevention when Machine A is still alive after Machine B takes over. Machine A sends an outdated update, Machine B refuses it and sends no acknowledgment, which freezes Machine A while Machine B carries on safely. A callout notes that this requires synchronous replication.</desc>
+  <defs>
+    <style>
+      .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    </style>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+
+  <!-- Card background -->
+  <rect x="1" y="1" width="828" height="334" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="26" y="39" class="sans" font-size="22" font-weight="700" fill="#0F172A">What if Machine A is not really dead?</text>
+  <text x="26" y="65" class="sans" font-size="16" fill="#475569">Once Machine B takes over, it refuses A's updates so two copies cannot both carry on.</text>
+
+  <!-- Box 1: Old Machine A (still alive, freezes) -->
+  <rect x="26" y="96" width="216" height="132" rx="10" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="6,4"/>
+  <!-- Pause / frozen icon -->
+  <circle cx="56" cy="128" r="14" fill="#DC2626"/>
+  <rect x="50" y="121" width="4" height="14" rx="1" fill="#FFFFFF"/>
+  <rect x="58" y="121" width="4" height="14" rx="1" fill="#FFFFFF"/>
+  <text x="80" y="134" class="sans" font-size="18" font-weight="700" fill="#991B1B">Machine A</text>
+  <text x="42" y="168" class="sans" font-size="16" fill="#7F1D1D">Still alive, outdated</text>
+  <rect x="42" y="184" width="184" height="30" rx="6" fill="#FFFFFF" stroke="#FCA5A5" stroke-width="1.2"/>
+  <text x="134" y="205" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#991B1B">Waits — freezes</text>
+
+  <!-- Dashed arrow: old update -->
+  <text x="297" y="148" text-anchor="middle" class="sans" font-size="16" font-weight="600" fill="#991B1B">old update</text>
+  <line x1="242" y1="162" x2="344" y2="162" stroke="#DC2626" stroke-width="2.6" stroke-dasharray="6,4" marker-end="url(#arr-red)"/>
+
+  <!-- Box 2: B refuses update (shield/stop gate) -->
+  <rect x="350" y="96" width="188" height="132" rx="10" fill="#FFFFFF" stroke="#DC2626" stroke-width="2.4"/>
+  <!-- Stop / X emblem -->
+  <polygon points="436,110 452,110 463,121 463,137 452,148 436,148 425,137 425,121" fill="#DC2626"/>
+  <path d="M 436 121 L 452 137 M 452 121 L 436 137" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+  <text x="444" y="180" text-anchor="middle" class="sans" font-size="18" font-weight="700" fill="#991B1B">B refuses it</text>
+  <text x="444" y="206" text-anchor="middle" class="sans" font-size="16" fill="#475569">No OK sent back</text>
+
+  <!-- Box 3: Machine B carries on -->
+  <rect x="574" y="96" width="230" height="132" rx="10" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.2"/>
+  <!-- Play / active icon -->
+  <circle cx="604" cy="128" r="14" fill="#0D9488"/>
+  <polygon points="600,121 600,135 612,128" fill="#FFFFFF"/>
+  <text x="628" y="134" class="sans" font-size="18" font-weight="700" fill="#115E59">Machine B</text>
+  <text x="590" y="168" class="sans" font-size="16" fill="#115E59">New owner</text>
+  <rect x="590" y="184" width="198" height="30" rx="6" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="1.2"/>
+  <text x="689" y="205" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#115E59">Carries on safely</text>
+
+  <!-- Bottom requirement banner -->
+  <rect x="26" y="252" width="778" height="60" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6"/>
+  <!-- Warning triangle icon -->
+  <polygon points="56,267 42,293 70,293" fill="#D97706"/>
+  <rect x="54.5" y="275" width="3" height="8" rx="1" fill="#FFFFFF"/>
+  <circle cx="56" cy="288" r="1.8" fill="#FFFFFF"/>
+  <text x="84" y="278" class="sans" font-size="16" font-weight="700" fill="#92400E">Needs synchronous replication</text>
+  <text x="84" y="300" class="sans" font-size="16" fill="#78350F">Machine A waits for B's OK on every save; without it, both machines could keep running.</text>
+</svg>

@@ -1,123 +1,65 @@
 # pg_replicant
 
-`pg_replicant` is a PostgreSQL 17 extension written in Rust (`pgrx` 0.20.1, `wasmtime` 51) that stores the full state of running WebAssembly processes in Postgres rows. Standard Postgres mechanisms—MVCC transactions, write-ahead logging (WAL), and logical replication—provide live migration, crash failover, process fork, and rollback.
+`pg_replicant` is a PostgreSQL 17 extension that keeps the entire state of a running WebAssembly program—its memory, progress, inputs, and outputs—inside ordinary Postgres tables. As the program runs on Machine A, Postgres copies that state to Machine B. If Machine A dies, Machine B continues the program from the last saved point. The same mechanism lets you move a running program to another machine on purpose or fork a copy of it.
 
-It is a working proof of concept, developed and measured on Windows. It is not production software.
+The programs are WebAssembly programs, not arbitrary operating-system processes. This is a working proof of concept (developed and measured on Windows), not production software.
 
-![Overview of how pg_replicant maps a running WebAssembly process's mutable globals, 4 KB linear memory pages, outputs, and blocking inputs into PostgreSQL 17 tables on Node A and replicates them one-way to Node B](docs/images/overview.svg)
+![High-level diagram showing a WebAssembly program running on Machine A, saving its state in Postgres, Postgres copying that state one-way to Machine B, and Machine B continuing the program on crash, move, or fork](docs/images/big-picture.svg)
 
-*A running WebAssembly process commits one quantum per PostgreSQL transaction; one-way logical replication streams those rows to Node B, which can continue the process.*
+*A WebAssembly program saves its state into Postgres on Machine A; Postgres copies it one-way to Machine B, which can continue the program.*
 
 ## Why this project exists
 
-Durable execution engines (workflow runners, agent runtimes, sandboxed job executors) usually build their own storage, checkpointing, scheduling, and failover layers. `pg_replicant` tests how far stock PostgreSQL 17 can go when process state lives directly in relational tables:
+Systems that run durable, long-lived programs—such as workflow runners, agent runtimes, and sandboxed job executors—usually build their own storage, checkpointing, replication, and failover layers. `pg_replicant` tests how far stock PostgreSQL 17 can go on its own:
 
-- **Atomic state and output.** One scheduling slice (a *quantum*) runs inside one SQL transaction, committing updated registers, dirty memory pages, outputs, and syscall logs together. A replica therefore always sees a consistent prefix of the process history.
-- **Logical replication as transport.** Live migration, crash failover, parallel subscriber apply, and process `fork()` all reuse Postgres publications, subscriptions, and PG15+ row filters.
-- **Fencing inside Postgres.** Synchronous logical replication combined with a replica-side `BEFORE UPDATE` trigger prevents a live, partitioned old owner from getting any post-takeover commit acknowledged.
+- **One database transaction keeps everything in sync.** Each slice commits everything needed to resume it together, so Machine B always sees a consistent point to resume from.
+- **Standard Postgres replication moves and forks programs.** Planned handoff, crash recovery, and forking a copy of a running program all reuse Postgres's built-in replication instead of custom network protocols.
+- **Safe takeover against a half-dead machine.** With synchronous replication enabled, Postgres on Machine B can refuse further updates from an old Machine A so two copies cannot both keep running.
 
 The project was built and evaluated in three stages against pre-committed viability criteria ([THRESHOLDS.md](THRESHOLDS.md)):
 
-1. **POC ([REPORT.md](REPORT.md))** — A stack-machine VM in PL/pgSQL to measure commit granularity, WAL volume, replication lag, `fork()`, and PITR rollback.
-2. **M1 ([M1_REPORT.md](M1_REPORT.md))** — The `pg_replicant` pgrx extension running real WebAssembly guests, adding 4 KB page checkpoints, replay mode, leases, background workers, and row-filtered subscriber fan-out.
-3. **M2 ([M2_REPORT.md](M2_REPORT.md))** — Time-based checkpoints, lz4 page compression by default, the apply-side epoch fence for immediate safe takeover under synchronous replication, and hot standby replay.
+1. **POC ([REPORT.md](REPORT.md))** — A small virtual machine written directly in SQL to measure save frequency, replication lag, forking, and point-in-time rollback.
+2. **M1 ([M1_REPORT.md](M1_REPORT.md))** — The `pg_replicant` Rust extension running real WebAssembly programs, adding periodic memory snapshots, replay, leases, and background workers.
+3. **M2 ([M2_REPORT.md](M2_REPORT.md))** — Time-based compressed memory snapshots, immediate safe takeover under synchronous replication, and hot standby replay.
 
 ## How it works
 
-A guest WebAssembly module exports `init(...)`, `step() -> i32` (`0` = continue, `1` = halted), linear `memory`, and its mutable globals (such as `__stack_pointer`), and imports `env.out(i64)` plus an optional blocking `env.input() -> i64`. Between `step()` calls, the guest's entire state is its linear memory and exported mutable globals.
+A WebAssembly program runs on **Machine A**. Instead of keeping its state only in RAM, `pg_replicant` saves everything needed to resume—memory, progress, inputs, and outputs—in Postgres, and Postgres copies those rows one-way from Machine A to **Machine B**.
 
-![Architecture diagram of pg_replicant across Node A and Node B showing sharded background workers, cached hot wasmtime instances, replicant.* tables, row-filtered publications and subscriptions, parallel apply workers with the proc_apply_fence trigger, and hot standby replay](docs/images/architecture.svg)
+### 1. Run, save, copy, repeat
 
-*Sharded background workers (`pid % n = i`) keep `wasmtime` instances hot while row-filtered subscriptions fan out apply and `proc_apply_fence` guards against stale owners.*
+Machine A runs the program in short slices (called *quanta*). At the end of each slice, Machine A saves the updated state and outputs in a single Postgres transaction, and Postgres copies that transaction to Machine B. To avoid writing all of memory every time, `pg_replicant` saves compressed memory snapshots (*checkpoints*) periodically and logs only small step records in between; another machine can restore the latest snapshot and replay the logged steps since then.
 
-Key concepts:
+![Three-step loop diagram showing Machine A running a short slice of a WebAssembly program, saving state and outputs in one Postgres transaction, Postgres copying the changes one-way to Machine B, and repeating](docs/images/save-loop.svg)
 
-- **Quantum and fuel.** One *quantum* is one Postgres transaction that calls `step()` until a `fuel_per_quantum` budget (wasmtime fuel, roughly Wasm instructions) is spent, without interrupting mid-step.
-- **Checkpointing (state mode vs. replay mode).** In *state mode* (`checkpoint_every = 1`), every quantum diffs linear memory against a shadow copy in 4 KB pages and upserts the dirty pages into `replicant.page`. In *replay mode* (`checkpoint_every > 1` or time-based `checkpoint_ms > 0`), intermediate quanta log only `proc`, `output`, and non-deterministic `syscall` rows; a node rebuilding the process restores the latest page checkpoint and deterministically replays the logged quanta, verifying that replayed outputs match `replicant.output`.
-- **Leases and the apply fence.** Each quantum checks that `owner = pg_replicant.node_name`, `lease_until` has not expired, and `lease_incarnation` matches `pg_postmaster_start_time()` (so a crashed-and-restarted node loses its lease immediately). Ownership changes bump `epoch`. On the replica, a `BEFORE UPDATE` trigger (`proc_apply_fence`, `ENABLE REPLICA`) rejects any replicated update with an older `epoch` or `quantum`. Under synchronous replication, rejecting that update prevents the apply worker from acknowledging the commit, blocking the fenced-out owner.
-- **Hot standby.** When `pg_replicant.standby = on`, Node B's background workers continuously replay newly replicated quanta into cached wasmtime instances under `REPEATABLE READ` snapshots. After takeover, B continues from its warm instance without rebuilding from `replicant.page`.
+*Each slice commits in one transaction; periodic memory snapshots plus small step logs keep replication fast.*
 
-### Inside one quantum
+### 2. Moving, forking, or surviving a crash
 
-Order of operations inside a single SQL transaction (`quantum()` in [extension/src/lib.rs](extension/src/lib.rs)); updating `replicant.proc` first ensures a replica's `proc_apply_fence` trigger fires before touching shared log or page rows:
+Because Machine B holds a copy of the program's state, you can hand a running program over to B on purpose, or copy its state to fork a second independent run.
 
-```mermaid
-flowchart TB
-    subgraph Prep["Execute (inside SQL transaction)"]
-        direction LR
-        S1["1. Lock proc FOR UPDATE<br/>Check owner, live lease,<br/>postmaster incarnation"]
-        S2["2. Input and hot cache<br/>Read replicant.input,<br/>sync_hot() on miss"]
-        S3["3. Run Wasm step()<br/>Spend fuel_per_quantum,<br/>diff 4 KB pages on ckpt"]
-        S1 --> S2 --> S3
-    end
+When Machine A crashes unexpectedly, Machine B does **not** notice instantly on its own:
 
-    subgraph Write["Write order and commit"]
-        direction LR
-        S4["4. UPDATE proc first<br/>Advance quantum/lease<br/>(apply fence fires first)"]
-        S5["5. INSERT logs<br/>output and syscall<br/>bigint[] rows"]
-        S6["6. Upsert page rows<br/>Dirty 4 KB pages<br/>(checkpoint quanta only)"]
-        S7["7. Cache and COMMIT<br/>Update HOT entry,<br/>commit atomically"]
-        S4 --> S5 --> S6 --> S7
-    end
+- **With an outside monitor (fast path):** An external failure detector notices that A is gone and tells B to take over immediately. If B has been replaying incoming updates continuously in the background (*hot standby*), it continues the program 3–4 ms after being told (~0.2 s after the crash in the tests, where a script told B right away; a real monitor adds its own detection time). Without hot standby (*cold rebuild*), B first restores the latest snapshot and replays the logged steps since then.
+- **With built-in timeouts (slow path):** Machine A periodically renews a time-limited ownership *lease* (10 seconds in the tests). If automatic takeover is switched on (it is off by default), B takes over once that lease expires (~10 s).
 
-    Prep --> Write
-```
+![Three-stage diagram showing before, crash, and after when Machine A dies: before, A runs and copies state to B; on crash, an outside monitor tells B to take over or a 10-second lease expires; after, B continues the program from the last saved point](docs/images/crash-takeover.svg)
 
-### Checkpoint and replay
+*Fast failover relies on an outside monitor telling Machine B to take over; the built-in lease route waits 10 seconds in the tests.*
 
-![Diagram showing a timeline of logged quanta between periodic 4 KB page checkpoints in replay mode, and how cold rebuild restores the latest checkpoint and deterministically replays the logged tail while verifying outputs](docs/images/checkpoint-replay.svg)
+### 3. What if Machine A is not really dead?
 
-*Replay mode avoids writing dirty pages on every quantum; rebuilding restores the latest checkpoint and deterministically replays the logged tail.*
+Sometimes Machine A is still running—for example, cut off by a network glitch—when Machine B takes over. Two copies of the same program must not both carry on.
 
-### Crash takeover and live-owner fencing
+With **synchronous replication** enabled, Machine A cannot consider a save finished until Machine B acknowledges it. Once B takes over, B refuses any further updates from A and never acknowledges them, so every save on A freezes, including those of its other programs, while B continues safely. (Afterward, the fenced-out Machine A must be wiped and re-seeded from B; replication only runs from A to B.)
 
-With synchronous replication and hot standby (`pg_replicant.standby = on`), an external failure detector calling `acquire(pid, force => true)` lets Node B continue from its warm instance in 3–4 ms:
+Both guarantees—that nothing acknowledged is lost and that an old owner cannot keep making progress—hold **only with synchronous replication**. Without it, Machine A does not wait for Machine B.
 
-```mermaid
-sequenceDiagram
-    participant A as Node A (Owner, epoch 1)
-    participant Rep as Sync Logical Rep (A to B)
-    participant B as Node B (Standby, standby = on)
-    participant Mon as External Monitor
+![Diagram showing Machine A still alive sending an outdated update after Machine B takes over, Machine B refusing it without sending an OK so Machine A freezes while Machine B carries on safely, noting that synchronous replication is required](docs/images/split-brain-block.svg)
 
-    loop Normal execution
-        A->>Rep: Commit quantum (proc, output, syscall, periodic page)
-        Rep->>B: Apply rows and acknowledge commit
-        Note over B: Standby worker replays logged<br/>quanta into hot wasmtime copy
-    end
+*Synchronous replication lets Machine B block a still-running Machine A from getting any post-takeover save acknowledged.*
 
-    Note over A: Node A crashes<br/>(pg_ctl stop -m immediate)
-    Mon->>B: SELECT replicant.acquire(pid, force => true)
-    Note over B: Updates proc: owner = B,<br/>epoch 1 to 2, binds B lease
-    B-->>Mon: Returns epoch 2
-    Note over B: Worker continues from cached<br/>hot instance (no cold rebuild)
-    Note over B: First quantum on B commits<br/>3 to 4 ms after acquire
-```
-
-If Node A is still alive when Node B takes over, safety depends on **synchronous replication** plus the replica-side `proc_apply_fence` trigger:
-
-```mermaid
-sequenceDiagram
-    participant A as Node A<br/>(live old owner, epoch 1)
-    participant Apply as Node B<br/>apply worker
-    participant B as Node B<br/>(new owner, epoch 2)
-    participant Mon as External Monitor
-
-    Note over A,B: Depends on synchronous replication<br/>(synchronous_standby_names on A, synchronous_commit = on)
-
-    Mon->>B: SELECT replicant.acquire(pid, force => true)
-    Note over B: Updates proc: owner = B,<br/>epoch 1 to 2
-    Note over B: Node B continues running<br/>pid under epoch 2
-
-    Note over A: Node A is still alive and<br/>executes next quantum (epoch 1)
-    A->>Apply: Stream WAL commit<br/>(UPDATE proc at epoch 1 first)
-    Note over A: Node A blocks in SyncRep<br/>waiting for B to acknowledge
-    Apply->>B: Attempt UPDATE proc<br/>(epoch 1 vs current epoch 2)
-    B--xApply: proc_apply_fence rejects<br/>(epoch 1 older than epoch 2)
-    Note over Apply: Apply worker aborts, retries,<br/>never acknowledges commit
-    Note over A: Node A stays blocked in SyncRep<br/>(all commits on A freeze)
-    Note over A,B: Without sync rep, A would not wait.<br/>Fenced A must be wiped and re-seeded from B
-```
+> **Want the technical details?** See [Architecture and implementation](docs/architecture.md) for the exact table mapping, sharded background workers, per-quantum transaction write order, checkpoint-and-replay mechanics, checkpoint-policy benchmarks, and detailed takeover and fencing sequences.
 
 ## Headline results
 
@@ -125,17 +67,13 @@ All measurements below are from single runs on one Windows 11 laptop (16 logical
 
 ### Throughput and replication lag (M2, time-based checkpoints, lz4 pages)
 
-One process on Node A for 10 s, 1M fuel per quantum, `synchronous_commit = on`, one subscription on Node B ([results/m2_checkpoint.csv](results/m2_checkpoint.csv), [M2_REPORT.md](M2_REPORT.md)):
+One process on Node A for 10 s, 1M fuel per quantum (the per-slice instruction budget), `synchronous_commit = on`, one subscription on Node B ([results/m2_checkpoint.csv](results/m2_checkpoint.csv), [M2_REPORT.md](M2_REPORT.md); see [Checkpoint and replay](docs/architecture.md#checkpoint-and-replay) for the checkpoint-policy comparison chart):
 
 | Guest | Workload profile | Checkpoint policy | Throughput (Wasm instr/s) | WAL / quantum | Replication lag p50 / p99 |
 |---|---|---|---|---|---|
 | `interp` | Small state (1,088 KB), chatty output | every 1000 ms | 1.16 G/s (M1 peak: 1.24 G/s, 38% of native JIT) | 7.5 KB | 0.56 / 1.0 ms |
 | `compress` | 1.7 MB state, sequential LZ77 writes | every 250 ms | 3.96 G/s (M1 lz4 K=100: 3.3 G/s, 24% of native JIT) | 1.0 KB | 0.19 / 3.8 ms |
 | `churn` | 12 MB heap, scattered BTreeMap churn | every 1000 ms | 1.82 G/s (25% of native JIT, up from 2.7% in M1) | 1.3 KB | 0.22 / 70 ms |
-
-![Dual bar chart of churn throughput in quanta per second and WAL per quantum in KB on a logarithmic scale across four checkpoint policies from results/m2_checkpoint.csv](docs/images/checkpoint-policy-chart.svg)
-
-*Checkpoint policy impact on `churn` (12 MB heap, `lz4` pages, single 10 s runs on one laptop; [results/m2_checkpoint.csv](results/m2_checkpoint.csv)).*
 
 ### Failover latency (M2, synchronous replication, 4 row-filtered subscriptions)
 
@@ -300,6 +238,7 @@ Signatures and defaults come directly from [extension/src/lib.rs](extension/src/
 
 | Path | Contents |
 |---|---|
+| [docs/architecture.md](docs/architecture.md) | Detailed architecture, table mapping, per-quantum transaction flow, checkpoint and replay, and takeover/fencing sequences. |
 | [extension/](extension/) | The `pg_replicant` extension (`pgrx` 0.20.1, PG17; [extension/src/lib.rs](extension/src/lib.rs); `vendor/pgrx` carries the Windows/MSVC fix). |
 | [crates/replicant-core/](crates/replicant-core/src/lib.rs) | Wasm executor (`wasmtime` 51): fuel-bounded quanta, 4 KB shadow-copy page diffing, snapshot/restore, blocking `env.input()` syscall log. |
 | [crates/replicant-bench/](crates/replicant-bench/src/main.rs) | Standalone native-speed dirty-rate and restore-determinism benchmark, plus `diffcost` mode. |
